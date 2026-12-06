@@ -1,0 +1,159 @@
+// Bars, lookups and edits on a chord sheet. The bar rule matches compute_bars in sheet.py.
+import type { ChordSegment, ChordSheet } from "./types";
+
+export const TIME_TOLERANCE = 1e-3;
+
+export interface Bar {
+  start: number; // first beat index
+  end: number; // end beat index (exclusive)
+  number: number; // 0 for a pickup
+}
+
+/** Index of the last item whose start time is <= t (binary search). -1 if none. */
+export function lastAtOrBefore(times: ArrayLike<number>, t: number): number {
+  let lo = 0;
+  let hi = times.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (times[mid] <= t) {
+      ans = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  return ans;
+}
+
+export function chordIndexAt(chords: ChordSegment[], t: number): number {
+  let lo = 0;
+  let hi = chords.length - 1;
+  let ans = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (chords[mid].start <= t + TIME_TOLERANCE) {
+      ans = mid;
+      lo = mid + 1;
+    } else hi = mid - 1;
+  }
+  if (ans >= 0 && chords[ans].end > t + TIME_TOLERANCE / 2) return ans;
+  return -1;
+}
+
+export function downbeatIndices(beats: number[], downbeats: number[]): number[] {
+  const out: number[] = [];
+  for (const t of downbeats) {
+    const i = lastAtOrBefore(beats, t + TIME_TOLERANCE);
+    if (i >= 0 && Math.abs(beats[i] - t) <= TIME_TOLERANCE) out.push(i);
+  }
+  return out;
+}
+
+export function computeBars(nBeats: number, downbeatIdx: number[], beatsPerBar: number | null,
+  barOffset: number): Bar[] {
+  if (!beatsPerBar || downbeatIdx.length === 0 || nBeats <= 0) return [];
+  const starts = [...new Set(downbeatIdx.map((d) => d + barOffset))]
+    .filter((s) => s >= 0 && s < nBeats)
+    .sort((a, b) => a - b);
+  if (starts.length === 0) return [];
+  const bars: Bar[] = [];
+  if (starts[0] > 0) bars.push({ start: 0, end: starts[0], number: 0 });
+  starts.forEach((s, i) => {
+    bars.push({ start: s, end: i + 1 < starts.length ? starts[i + 1] : nBeats, number: i + 1 });
+  });
+  return bars;
+}
+
+export function sheetBars(sheet: ChordSheet): Bar[] {
+  return computeBars(sheet.beats.length, downbeatIndices(sheet.beats, sheet.downbeats),
+    sheet.beats_per_bar, sheet.bar_offset);
+}
+
+/** Bars to show in the grid. Without a meter, beats are grouped in fours without numbers. */
+export function gridBars(sheet: ChordSheet): { bars: Bar[]; metered: boolean } {
+  const bars = sheetBars(sheet);
+  if (bars.length) return { bars, metered: true };
+  const n = sheet.beats.length;
+  const out: Bar[] = [];
+  for (let i = 0; i < n; i += 4) out.push({ start: i, end: Math.min(i + 4, n), number: i / 4 + 1 });
+  return { bars: out, metered: false };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Edits. Each returns a new sheet; repeated neighbours are merged.
+
+function clone(sheet: ChordSheet): ChordSheet {
+  return { ...sheet, chords: sheet.chords.map((c) => ({ ...c, alts: [...c.alts] })) };
+}
+
+export function mergeRepeats(chords: ChordSegment[]): ChordSegment[] {
+  const out: ChordSegment[] = [];
+  for (const c of chords) {
+    const prev = out[out.length - 1];
+    if (prev && prev.label === c.label && Math.abs(prev.end - c.start) <= TIME_TOLERANCE) {
+      const pd = prev.end - prev.start;
+      const cd = c.end - c.start;
+      prev.confidence = round3((prev.confidence * pd + c.confidence * cd) / Math.max(pd + cd, 1e-9));
+      prev.end = c.end;
+    } else out.push({ ...c, alts: [...c.alts] });
+  }
+  return out;
+}
+
+function round3(x: number): number {
+  return Math.round(x * 1000) / 1000;
+}
+
+/** Set chord i's label. The chosen label counts as certain; the old one becomes an alternative. */
+export function setLabel(sheet: ChordSheet, i: number, label: string): ChordSheet {
+  const s = clone(sheet);
+  const c = s.chords[i];
+  if (!c || c.label === label) return sheet;
+  const alts = [[c.label, c.confidence] as [string, number], ...c.alts]
+    .filter(([l]) => l !== label)
+    .slice(0, 3);
+  s.chords[i] = { ...c, label, confidence: 1, alts };
+  s.chords = mergeRepeats(s.chords);
+  return s;
+}
+
+/** Remove the change into chord i: it becomes part of the chord before it. */
+export function removeChange(sheet: ChordSheet, i: number): ChordSheet {
+  if (i <= 0 || i >= sheet.chords.length) return sheet;
+  const s = clone(sheet);
+  s.chords[i - 1].end = s.chords[i].end;
+  s.chords.splice(i, 1);
+  s.chords = mergeRepeats(s.chords);
+  return s;
+}
+
+/** Start a new chord at time t (inside chord i), with the given label. */
+export function splitAt(sheet: ChordSheet, t: number, label: string): ChordSheet {
+  const i = chordIndexAt(sheet.chords, t);
+  if (i < 0) return sheet;
+  const c = sheet.chords[i];
+  if (t - c.start <= TIME_TOLERANCE) return setLabel(sheet, i, label);
+  if (c.end - t <= TIME_TOLERANCE) return sheet;
+  const s = clone(sheet);
+  const first = { ...c, end: round3(t), alts: [...c.alts] };
+  const second = { ...c, start: round3(t), label, confidence: 1,
+    alts: [[c.label, c.confidence] as [string, number], ...c.alts].filter(([l]) => l !== label).slice(0, 3) };
+  s.chords.splice(i, 1, first, second);
+  s.chords = mergeRepeats(s.chords);
+  return s;
+}
+
+/** Move bar lines by whole beats, wrapping within one bar. */
+export function moveBarLines(sheet: ChordSheet, delta: number): ChordSheet {
+  const bpb = sheet.beats_per_bar || 4;
+  let next = sheet.bar_offset + delta;
+  if (next >= bpb) next -= bpb;
+  if (next <= -bpb) next += bpb;
+  return { ...sheet, bar_offset: Math.max(-11, Math.min(11, next)) };
+}
+
+/** Unique chords in order of first appearance (for the diagram strip). */
+export function uniqueLabels(labels: string[]): string[] {
+  const out: string[] = [];
+  for (const l of labels) if (l !== "N" && l !== "X" && !out.includes(l)) out.push(l);
+  return out;
+}

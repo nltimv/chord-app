@@ -1,0 +1,571 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { api, ApiError } from "../lib/api";
+import { Clock, useClock } from "../lib/clock";
+import { makeNamer, soundingKey, type Namer } from "../lib/display";
+import { formatDate, formatTime } from "../lib/format";
+import { loadPrefs, savePrefs, type SongPrefs } from "../lib/prefs";
+import {
+  chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, removeChange, setLabel, splitAt,
+} from "../lib/sheet";
+import { displayLabel, type DisplayOptions } from "../lib/theory";
+import type { Analysis, ChordSheet, ChordsView, SessionInfo, SongDetail } from "../lib/types";
+import { Link, setNavigationGuard } from "../router";
+import { AnalysisProgress, FindChords } from "./AnalysisPanel";
+import BarGrid from "./BarGrid";
+import ChordEditor, { type Selection } from "./ChordEditor";
+import Controls from "./Controls";
+import { DiagramStrip, LargeDiagram } from "./Diagrams";
+import ExportMenu from "./ExportMenu";
+import { MediaView, NowPlaying, Transport } from "./Player";
+import Timeline from "./Timeline";
+import { Banner, BottomSheet, Spinner, useMediaQuery } from "./ui";
+
+type Config = NonNullable<SessionInfo["config"]>;
+
+const ACCURACY = "Chords are detected automatically. Some may be wrong — click one to fix it.";
+
+export default function SongPage({ songId, config }: { songId: string; config: Config }) {
+  const [song, setSong] = useState<SongDetail | null>(null);
+  const [view, setView] = useState<ChordsView | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ChordSheet | null>(null);
+  const [undo, setUndo] = useState<ChordSheet[]>([]);
+  const [prefs, setPrefsState] = useState<SongPrefs>(() => loadPrefs(songId));
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [following, setFollowing] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [conflict, setConflict] = useState(false);
+  const [againOpen, setAgainOpen] = useState(false);
+  const [shapesOpen, setShapesOpen] = useState(false);
+  const [stickyH, setStickyH] = useState(0);
+  const clock = useMemo(() => new Clock(), []);
+  const stickyRef = useRef<HTMLDivElement>(null);
+  const wide = useMediaQuery("(min-width: 1024px)");
+
+  const load = useCallback(async () => {
+    try {
+      const [s, v] = await Promise.all([api.getSong(songId), api.getChords(songId)]);
+      setSong(s);
+      setView(v);
+      setLoadError(null);
+    } catch (e) {
+      setLoadError((e as Error).message);
+    }
+  }, [songId]);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  const saved = view?.edited ?? view?.detected ?? null;
+  const sheet = draft ?? saved;
+  const dirty = draft !== null;
+
+  const setPrefs = useCallback((p: Partial<SongPrefs>) => {
+    setPrefsState((old) => {
+      const next = { ...old, ...p };
+      savePrefs(songId, next);
+      return next;
+    });
+  }, [songId]);
+
+  const display: DisplayOptions = useMemo(() => ({
+    transpose: prefs.transpose,
+    capo: prefs.instrument === "piano" ? 0 : prefs.capo,
+    simple: prefs.simple,
+  }), [prefs.transpose, prefs.capo, prefs.simple, prefs.instrument]);
+  const sheetKey = sheet?.key ?? null;
+  const namer = useMemo(() => makeNamer(sheetKey, display), [sheetKey, display]);
+  const bars = useMemo(() => (sheet ? gridBars(sheet).bars : []), [sheet]);
+
+  // ---- editing --------------------------------------------------------------------------------
+  const edit = (fn: (s: ChordSheet) => ChordSheet): ChordSheet | null => {
+    if (!sheet) return null;
+    const next = fn(sheet);
+    if (next === sheet) return sheet;
+    setUndo((u) => [...u, sheet]);
+    setDraft(next);
+    return next;
+  };
+
+  const undoLast = useCallback(() => {
+    setUndo((u) => {
+      if (!u.length) return u;
+      const prev = u[u.length - 1];
+      setDraft(prev === saved ? null : prev);
+      setSelection(null);
+      return u.slice(0, -1);
+    });
+  }, [saved]);
+
+  const discard = () => {
+    if (!window.confirm("Throw away your unsaved chord changes?")) return;
+    setDraft(null);
+    setUndo([]);
+    setSelection(null);
+  };
+
+  const save = async (version = view?.version ?? 0) => {
+    if (!draft) return;
+    setSaving(true);
+    setSaveError(null);
+    try {
+      const v = await api.saveChords(songId, draft, version);
+      setView(v);
+      setDraft(null);
+      setUndo([]);
+      setConflict(false);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setConflict(true);
+      else setSaveError((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const keepMine = async () => {
+    try {
+      const v = await api.getChords(songId);
+      await save(v.version);
+    } catch (e) {
+      setSaveError((e as Error).message);
+    }
+  };
+
+  const loadTheirs = async () => {
+    setDraft(null);
+    setUndo([]);
+    setConflict(false);
+    setSelection(null);
+    await load();
+  };
+
+  const backToDetected = async () => {
+    if (!view) return;
+    if (!view.edited) {
+      if (dirty && window.confirm("Throw away your unsaved chord changes?")) {
+        setDraft(null);
+        setUndo([]);
+      }
+      return;
+    }
+    if (!window.confirm("Go back to the detected chords? Your saved changes to this song's chords are removed.")) return;
+    try {
+      const v = await api.resetChords(songId, view.version);
+      setView(v);
+      setDraft(null);
+      setUndo([]);
+      setSelection(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setConflict(true);
+      else setSaveError((e as Error).message);
+    }
+  };
+
+  const useAnalysis = async (a: Analysis) => {
+    if (!view) return;
+    try {
+      const s = await api.getAnalysisSheet(a.id);
+      const v = await api.saveChords(songId, s, view.version);
+      setView(v);
+      setDraft(null);
+      setUndo([]);
+      setAgainOpen(false);
+    } catch (e) {
+      setSaveError((e as Error).message);
+    }
+  };
+
+  // Ask before leaving with unsaved changes.
+  useEffect(() => {
+    if (!dirty) return;
+    setNavigationGuard(() => window.confirm("Leave without saving your chord changes?"));
+    const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      setNavigationGuard(null);
+      window.removeEventListener("beforeunload", onUnload);
+    };
+  }, [dirty]);
+
+  // ---- playback ---------------------------------------------------------------------------------
+  const pick = useCallback((t: number) => {
+    clock.seek(t);
+    if (sheet) setSelection({ chord: chordIndexAt(sheet.chords, t), t });
+  }, [clock, sheet]);
+
+  const playing = useClock(clock, (c) => c.playing);
+  useEffect(() => {
+    if (playing) setFollowing(true);
+  }, [playing]);
+
+  // Scrolling the page by hand stops the grid from following playback.
+  useEffect(() => {
+    if (prefs.view !== "grid") return;
+    const stop = () => setFollowing(false);
+    const onKey = (e: KeyboardEvent) => {
+      if (["PageUp", "PageDown", "Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)) stop();
+    };
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchmove", stop, { passive: true });
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [prefs.view]);
+
+  // Keyboard: space plays or pauses; ←/→ move one bar; Ctrl/Cmd+Z undoes an edit.
+  const keys = useRef({ bars, sheet, undoLast });
+  keys.current = { bars, sheet, undoLast };
+  useEffect(() => {
+    const typing = (t: HTMLElement) =>
+      ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable;
+    const spaceTarget = (t: HTMLElement) => {
+      const ctl = t.closest("button, a, summary, [role=switch], [role=radio]");
+      return !ctl || ctl.hasAttribute("data-space-plays");
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.defaultPrevented || typing(t) || document.querySelector("[aria-modal=true]")) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        keys.current.undoLast();
+        return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === " " && spaceTarget(t)) {
+        e.preventDefault();
+        clock.toggle();
+      } else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !t.closest("[role=radiogroup]")) {
+        e.preventDefault();
+        const { bars: bs, sheet: sh } = keys.current;
+        const dir = e.key === "ArrowLeft" ? -1 : 1;
+        if (!sh || !bs.length) {
+          clock.seek(clock.time + dir * 5);
+          return;
+        }
+        const starts = bs.map((b) => sh.beats[b.start]);
+        let k = lastAtOrBefore(starts, clock.time + 0.05);
+        if (dir < 0 && k >= 0 && clock.time - starts[k] > 0.6) k += 1; // ← first goes to this bar's start
+        const to = Math.max(0, Math.min(starts.length - 1, k + dir));
+        clock.seek(k < 0 && dir > 0 ? starts[0] : starts[to]);
+      }
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (e.key === " " && !typing(t) && t.closest("[data-space-plays]")) e.preventDefault();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [clock]);
+
+  // The sticky player's height, so the side column can sit under it.
+  useEffect(() => {
+    const el = stickyRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setStickyH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [song]);
+
+  if (loadError && !song)
+    return (
+      <div className="py-10 text-center">
+        <p className="text-stone-600 dark:text-stone-300">{loadError}</p>
+        <div className="mt-4 flex justify-center gap-2">
+          <Link href="/" className="btn-outline">All songs</Link>
+          <button className="btn-primary" onClick={load}>Try again</button>
+        </div>
+      </div>
+    );
+  if (!song || !view) return <div className="flex justify-center py-16"><Spinner className="h-6 w-6 text-lark-600" /></div>;
+
+  const active = song.analyses.find((a) => a.state === "queued" || a.state === "running");
+  const onStarted = (a: Analysis) => {
+    setSong({ ...song, analyses: [a, ...song.analyses] });
+    setAgainOpen(false);
+  };
+  const onFinished = () => {
+    load();
+  };
+
+  const selectedChord = selection && sheet && selection.chord >= 0 && selection.chord < sheet.chords.length ? selection : null;
+  const editor = selectedChord && sheet && (
+    <ChordEditor key={`${selectedChord.chord}:${selectedChord.t}`} sheet={sheet} selection={selectedChord} namer={namer} display={display}
+      onClose={() => setSelection(null)}
+      onSet={(label, fromBeat) => {
+        const next = edit((s) => (fromBeat ? splitAt(s, selectedChord.t, label) : setLabel(s, selectedChord.chord, label)));
+        if (next) setSelection({ chord: chordIndexAt(next.chords, selectedChord.t), t: selectedChord.t });
+      }}
+      onRemoveChange={() => {
+        const next = edit((s) => removeChange(s, selectedChord.chord));
+        if (next) setSelection({ chord: chordIndexAt(next.chords, selectedChord.t), t: selectedChord.t });
+      }} />
+  );
+
+  const meta = [
+    formatTime(song.duration_s),
+    sheet?.key || song.key ? `Key ${soundingKey(sheet?.key ?? song.key, 0)}` : null,
+    sheet?.tempo_bpm ?? song.tempo_bpm ? `${Math.round((sheet?.tempo_bpm ?? song.tempo_bpm)!)} BPM` : null,
+    sheet?.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
+    song.kind === "video" ? "Video" : null,
+  ].filter(Boolean);
+
+  const strip = sheet ? stripChords(sheet, display, namer) : [];
+
+  return (
+    <div className="space-y-4 py-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <Link href="/" className="no-print text-sm text-stone-500 hover:text-stone-800 dark:hover:text-stone-200">← All songs</Link>
+          <Title song={song} onRenamed={(title) => setSong({ ...song, title })} />
+          <p className="text-sm text-stone-500 dark:text-stone-400">{meta.join(" · ")}</p>
+        </div>
+        {sheet && (
+          <div className="no-print flex flex-wrap gap-2">
+            <ExportMenu songId={song.id} title={song.title} display={display} unsaved={dirty} onPrint={() => window.print()} />
+            <button className="btn-outline" onClick={() => setAgainOpen(true)} disabled={!!active}>Find chords again</button>
+          </div>
+        )}
+      </div>
+
+      {song.video_dropped && (
+        <Banner>The video couldn't be kept in a format browsers can play, so only the sound was kept.</Banner>
+      )}
+
+      <MediaView song={song} clock={clock} />
+
+      <div ref={stickyRef} className="no-print sticky top-0 z-20 -mx-4 space-y-2 border-b border-stone-200 bg-stone-50/95 px-4 py-2 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95">
+        {sheet && <NowPlaying clock={clock} sheet={sheet} namer={namer} bars={bars} lowConfidence={config.low_confidence} />}
+        <Transport clock={clock} duration={song.duration_s} />
+      </div>
+
+      {active && (
+        <div className="card no-print p-4">
+          <AnalysisProgress key={active.id} analysis={active} onFinished={onFinished} />
+        </div>
+      )}
+
+      {!sheet && !active && (
+        <div className="card no-print p-4">
+          <h2 className="mb-3 text-lg font-semibold">Find the chords</h2>
+          <FindChords song={song} onStarted={onStarted} />
+        </div>
+      )}
+
+      {sheet && (
+        <>
+          <div className="print-only">
+            <PrintHeader sheet={sheet} display={display} />
+          </div>
+          <Controls sheet={sheet} prefs={prefs} setPrefs={setPrefs} onMoveBars={(d) => edit((s) => moveBarLines(s, d))} />
+          <p className="no-print text-sm text-stone-600 dark:text-stone-300">
+            {ACCURACY} <span className="unsure">Dotted</span> chords are the least certain.
+          </p>
+
+          {conflict && (
+            <Banner tone="warn" action={
+              <div className="flex gap-2">
+                <button className="btn-outline" onClick={loadTheirs}>Load theirs</button>
+                <button className="btn-primary" onClick={keepMine}>Keep mine</button>
+              </div>}>
+              These chords were changed somewhere else (maybe in another tab).
+            </Banner>
+          )}
+          {view.edited && !dirty && (
+            <div className="no-print flex flex-wrap items-center gap-2 text-sm text-stone-600 dark:text-stone-300">
+              <span>
+                You're seeing your edited chords.
+                {view.edited_analysis_id !== view.analysis_id && " Newer chords were found since you edited them."}
+              </span>
+              <button className="btn-quiet px-2 py-1" onClick={backToDetected}>Back to detected</button>
+            </div>
+          )}
+          {saveError && <Banner tone="error">{saveError}</Banner>}
+
+          <div className="gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem]">
+            <div className="min-w-0">
+              {prefs.view === "grid" && sheet.beats.length > 0 ? (
+                <BarGrid sheet={sheet} namer={namer} clock={clock} lowConfidence={config.low_confidence}
+                  selected={selectedChord?.chord ?? null} onPick={pick} following={following} stickyRef={stickyRef} />
+              ) : (
+                <>
+                  {sheet.beats.length === 0 && <p className="mb-2 text-sm text-stone-500">No steady beat was found, so there's no bar grid for this song.</p>}
+                  <div className="print:hidden">
+                    <Timeline sheet={sheet} namer={namer} clock={clock} lowConfidence={config.low_confidence}
+                      selected={selectedChord?.chord ?? null} onPick={pick} following={following}
+                      onUserScroll={() => setFollowing(false)} />
+                  </div>
+                  {sheet.beats.length > 0 && (
+                    <div className="hidden print:block">
+                      <BarGrid sheet={sheet} namer={namer} clock={clock} lowConfidence={config.low_confidence}
+                        selected={null} onPick={pick} following={false} stickyRef={stickyRef} />
+                    </div>
+                  )}
+                </>
+              )}
+              <div className="print-only mt-6">
+                <DiagramStrip chords={strip} current={null} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
+              </div>
+              {!wide && (
+                <div className="no-print mt-4 flex justify-center">
+                  <button className="btn-outline" onClick={() => setShapesOpen(true)}>Chord shapes</button>
+                </div>
+              )}
+            </div>
+
+            {wide && (
+              <aside className="no-print space-y-4 self-start overflow-y-auto lg:sticky"
+                style={{ top: stickyH + 12, maxHeight: `calc(100dvh - ${stickyH + 24}px)` }}>
+                {editor && <div className="card p-4">{editor}</div>}
+                <div className="card space-y-4 p-4">
+                  <CurrentDiagram clock={clock} sheet={sheet} display={display} namer={namer} prefs={prefs} />
+                  <DiagramStrip chords={strip} current={null} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
+                </div>
+              </aside>
+            )}
+          </div>
+        </>
+      )}
+
+      {!wide && (
+        <BottomSheet open={!!editor} onClose={() => setSelection(null)} title="Change chord">{editor}</BottomSheet>
+      )}
+      {!wide && sheet && (
+        <BottomSheet open={shapesOpen} onClose={() => setShapesOpen(false)} title="Chord shapes">
+          <div className="space-y-4">
+            <CurrentDiagram clock={clock} sheet={sheet} display={display} namer={namer} prefs={prefs} />
+            <DiagramStrip chords={strip} current={null} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
+          </div>
+        </BottomSheet>
+      )}
+      <BottomSheet open={againOpen} onClose={() => setAgainOpen(false)} title="Find chords again">
+        <FindChords song={song} onStarted={onStarted} again />
+        <History song={song} current={view.edited ? null : view.analysis_id} onUse={useAnalysis} />
+      </BottomSheet>
+
+      {sheet && !following && (
+        <button className={`no-print btn-primary fixed right-4 z-30 rounded-full shadow-lg ${dirty || saving ? "bottom-20" : "bottom-4"}`}
+          onClick={() => setFollowing(true)}>
+          Back to now
+        </button>
+      )}
+
+      {(dirty || saving) && (
+        <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 backdrop-blur dark:border-stone-800 dark:bg-stone-900/95">
+          <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-3">
+            <span className="mr-auto text-sm">You've changed the chords.</span>
+            <button className="btn-quiet" onClick={undoLast} disabled={!undo.length}>Undo</button>
+            <button className="btn-quiet" onClick={discard}>Discard</button>
+            <button className="btn-primary" onClick={() => save()} disabled={saving}>{saving && <Spinner />} Save</button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function stripChords(sheet: ChordSheet, display: DisplayOptions, namer: Namer): { label: string; name: string }[] {
+  const out: { label: string; name: string }[] = [];
+  const seen = new Set<string>();
+  for (const c of sheet.chords) {
+    if (c.label === "N" || c.label === "X") continue;
+    const l = displayLabel(c.label, display);
+    if (seen.has(l)) continue;
+    seen.add(l);
+    out.push({ label: l, name: namer(c.label) });
+  }
+  return out;
+}
+
+function CurrentDiagram({ clock, sheet, display, namer, prefs }: {
+  clock: Clock; sheet: ChordSheet; display: DisplayOptions; namer: Namer; prefs: SongPrefs;
+}) {
+  const idx = useClock(clock, (c) => chordIndexAt(sheet.chords, c.time));
+  // Before the first chord, show the first one so there is something to look at.
+  const c = sheet.chords[idx >= 0 ? idx : 0];
+  if (!c) return null;
+  return (
+    <LargeDiagram key={`${displayLabel(c.label, display)}:${prefs.instrument}`} label={displayLabel(c.label, display)}
+      name={namer(c.label)} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
+  );
+}
+
+function Title({ song, onRenamed }: { song: SongDetail; onRenamed: (t: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [title, setTitle] = useState(song.title);
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    try {
+      const s = await api.renameSong(song.id, title);
+      onRenamed(s.title);
+      setEditing(false);
+      setError(null);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  };
+  if (editing)
+    return (
+      <form onSubmit={submit} className="mt-1 flex max-w-xl gap-2">
+        <input className="input text-lg" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus aria-label="Song title" maxLength={200} required />
+        <button className="btn-primary">Save</button>
+        <button type="button" className="btn-quiet" onClick={() => { setEditing(false); setTitle(song.title); }}>Cancel</button>
+        {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+      </form>
+    );
+  return (
+    <h1 className="mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight">
+      <span className="min-w-0 break-words">{song.title}</span>
+      <button className="no-print btn-quiet px-2 py-1 text-xs font-normal" onClick={() => setEditing(true)} aria-label="Rename song">Rename</button>
+    </h1>
+  );
+}
+
+function PrintHeader({ sheet, display }: { sheet: ChordSheet; display: DisplayOptions }) {
+  const parts = [
+    sheet.key ? `Key: ${soundingKey(sheet.key, display.transpose)}` : null,
+    sheet.tempo_bpm ? `${Math.round(sheet.tempo_bpm)} BPM` : null,
+    sheet.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
+    display.capo ? `Capo ${display.capo} (chords shown as you play them)` : null,
+    display.simple ? "simple chords" : null,
+  ].filter(Boolean);
+  return (
+    <div className="mb-4 text-sm">
+      <p>{parts.join(" · ")}</p>
+      <p className="text-xs">Chords detected automatically by Chordlark. Some may be wrong.</p>
+    </div>
+  );
+}
+
+function History({ song, current, onUse }: { song: SongDetail; current: string | null; onUse: (a: Analysis) => void }) {
+  if (song.analyses.length < 2) return null;
+  const stateText: Record<string, string> = {
+    done: "Done", failed: "Failed", cancelled: "Cancelled", queued: "Waiting", running: "Running",
+  };
+  return (
+    <div className="mt-6 border-t border-stone-200 pt-4 dark:border-stone-800">
+      <h3 className="mb-2 text-sm font-semibold">Earlier results</h3>
+      <ul className="space-y-1.5 text-sm">
+        {song.analyses.map((a) => (
+          <li key={a.id} className="flex flex-wrap items-center gap-2">
+            <span className="capitalize">{a.quality}</span>
+            <span className="text-stone-500">{formatDate(a.created_at)}</span>
+            <span className="text-stone-500">{stateText[a.state] ?? a.state}{a.seconds ? `, took ${Math.round(a.seconds)} s` : ""}</span>
+            {a.state === "done" && a.id === current && <span className="chip">Shown</span>}
+            {a.state === "done" && a.id !== current && (
+              <button className="btn-quiet ml-auto px-2 py-0.5" onClick={() => onUse(a)}>Use these chords</button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

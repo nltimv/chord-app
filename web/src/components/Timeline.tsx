@@ -1,0 +1,88 @@
+// The timeline: chord blocks sized by time, scrolling sideways with playback.
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Clock } from "../lib/clock";
+import type { Namer } from "../lib/display";
+import { lastAtOrBefore, sheetBars } from "../lib/sheet";
+import type { ChordSheet } from "../lib/types";
+
+const ZOOMS = [24, 48, 96];
+
+export default function Timeline({ sheet, namer, clock, lowConfidence, selected, onPick, following, onUserScroll }: {
+  sheet: ChordSheet; namer: Namer; clock: Clock; lowConfidence: number; selected: number | null;
+  onPick: (t: number) => void; following: boolean; onUserScroll: () => void;
+}) {
+  const [zoom, setZoom] = useState(1);
+  const pps = ZOOMS[zoom];
+  const width = Math.max(1, sheet.duration_s * pps);
+  const scroller = useRef<HTMLDivElement>(null);
+  const head = useRef<HTMLDivElement>(null);
+  const followRef = useRef(following);
+  followRef.current = following;
+
+  const barLines = useMemo(() => {
+    const bars = sheetBars(sheet);
+    return bars.map((b) => ({ t: sheet.beats[b.start], n: b.number }));
+  }, [sheet]);
+
+  // Move the playhead (and the view) without re-rendering.
+  useEffect(() => {
+    const update = () => {
+      const x = clock.time * pps;
+      if (head.current) head.current.style.transform = `translateX(${x}px)`;
+      const s = scroller.current;
+      if (s && followRef.current) {
+        const want = x - s.clientWidth * 0.3;
+        if (Math.abs(s.scrollLeft - want) > 2) s.scrollLeft = want;
+      }
+    };
+    update();
+    return clock.subscribe(update);
+  }, [clock, pps]);
+
+  const pick = (clientX: number) => {
+    const s = scroller.current;
+    if (!s) return;
+    const r = s.getBoundingClientRect();
+    const t = (clientX - r.left + s.scrollLeft) / pps;
+    // Snap to the beat at or before the click, so edits start on a beat.
+    const i = lastAtOrBefore(sheet.beats, t + 0.05);
+    onPick(i >= 0 && t - sheet.beats[i] < 2 ? sheet.beats[i] : Math.max(0, t));
+  };
+
+  return (
+    <div>
+      <div className="mb-2 flex items-center justify-end gap-1 text-xs text-stone-500">
+        <span className="mr-1">Zoom</span>
+        <button className="btn-outline h-7 w-7 p-0" onClick={() => setZoom((z) => Math.max(0, z - 1))} disabled={zoom === 0} aria-label="Zoom out">−</button>
+        <button className="btn-outline h-7 w-7 p-0" onClick={() => setZoom((z) => Math.min(ZOOMS.length - 1, z + 1))} disabled={zoom === ZOOMS.length - 1} aria-label="Zoom in">+</button>
+      </div>
+      <div ref={scroller} className="relative overflow-x-auto rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900"
+        onWheel={onUserScroll} onTouchStart={onUserScroll} data-testid="timeline">
+        <div className="relative h-28" style={{ width }}>
+          {barLines.map((b) => (
+            <div key={b.t} className="absolute top-0 h-full border-l border-stone-200 dark:border-stone-800" style={{ left: b.t * pps }}>
+              <span className="absolute left-1 top-0.5 text-[10px] text-stone-400">{b.n || ""}</span>
+            </div>
+          ))}
+          {sheet.chords.map((c, i) => {
+            const isN = c.label === "N";
+            return (
+              <button key={i} onClick={(e) => pick(e.clientX)}
+                className={`absolute top-5 h-16 overflow-hidden rounded-md border px-1.5 text-left transition-colors ${selected === i
+                  ? "border-glow-400 bg-glow-200/60 dark:bg-amber-900/50"
+                  : isN ? "border-transparent bg-stone-100/60 text-stone-400 dark:bg-stone-800/40"
+                    : "border-lark-200 bg-lark-50 hover:bg-lark-100 dark:border-lark-900 dark:bg-lark-950/50 dark:hover:bg-lark-900/60"}`}
+                style={{ left: c.start * pps + 1, width: Math.max(2, (c.end - c.start) * pps - 2) }}
+                aria-label={`${namer(c.label)} at ${Math.floor(c.start / 60)}:${String(Math.floor(c.start % 60)).padStart(2, "0")}`}>
+                <span className={`chord-font whitespace-nowrap text-lg font-semibold ${c.confidence < lowConfidence ? "unsure" : ""}`}>
+                  {namer(c.label)}
+                </span>
+              </button>
+            );
+          })}
+          <div ref={head} className="pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-glow-500" aria-hidden="true" />
+        </div>
+      </div>
+    </div>
+  );
+}

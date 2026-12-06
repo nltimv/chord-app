@@ -25,6 +25,9 @@ def song_detail(db, song_id: str) -> dict:
     out["original_filename"] = row["original_filename"]
     out["source_url"] = row["source_url"]
     out["analyses"] = models.song_analyses(db, song_id)
+    out["estimates"] = {
+        q: models.estimate_seconds(db, q, row["duration_s"]) for q in ("fast", "standard")
+    }
     return out
 
 

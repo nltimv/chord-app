@@ -1,0 +1,229 @@
+// Chord labels and music-theory rules. The same rules are in src/chordlark/theory.py; both are
+// tested against tests/fixtures/theory_cases.json.
+import type { Mode } from "./types";
+
+export const QUALITIES = [
+  "maj", "min", "dim", "aug", "min6", "maj6", "min7", "minmaj7",
+  "maj7", "7", "dim7", "hdim7", "sus2", "sus4",
+] as const;
+export type Quality = (typeof QUALITIES)[number];
+
+export const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+export const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+const NEUTRAL_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const NEUTRAL_MINOR_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
+const FLAT_MAJOR_TONICS = new Set([5, 10, 3, 8, 1, 6]);
+const FLAT_MINOR_TONICS = new Set([2, 7, 0, 5, 10, 3]);
+const NOTE_PC: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+
+const DEGREE_SEMITONES: Record<string, number> = {
+  "1": 0, b2: 1, "2": 2, "#2": 3, b3: 3, "3": 4, "4": 5, "#4": 6, b5: 6, "5": 7,
+  "#5": 8, b6: 8, "6": 9, bb7: 9, b7: 10, "7": 11, b9: 1, "9": 2, "11": 5, "13": 9,
+};
+const SEMITONE_DEGREE = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"];
+
+export const SUFFIX: Record<Quality, string> = {
+  maj: "", min: "m", dim: "dim", aug: "aug", min6: "m6", maj6: "6", min7: "m7",
+  minmaj7: "m(maj7)", maj7: "maj7", "7": "7", dim7: "dim7", hdim7: "m7b5", sus2: "sus2",
+  sus4: "sus4",
+};
+
+/** Names for the chord-type picker, in a musician-friendly order. */
+export const QUALITY_NAMES: [Quality, string][] = [
+  ["maj", "major"], ["min", "minor"], ["7", "7"], ["maj7", "maj7"], ["min7", "m7"],
+  ["sus4", "sus4"], ["sus2", "sus2"], ["maj6", "6"], ["min6", "m6"], ["dim", "dim"],
+  ["aug", "aug"], ["dim7", "dim7"], ["hdim7", "m7♭5"], ["minmaj7", "m(maj7)"],
+];
+
+const SIMPLE_QUALITY: Record<Quality, Quality> = {
+  maj: "maj", maj6: "maj", maj7: "maj", "7": "maj", sus2: "maj", sus4: "maj", aug: "maj",
+  min: "min", min6: "min", min7: "min", minmaj7: "min", dim: "min", dim7: "min", hdim7: "min",
+};
+
+export const CHORD_TONES: Record<Quality, number[]> = {
+  maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], min6: [0, 3, 7, 9],
+  maj6: [0, 4, 7, 9], min7: [0, 3, 7, 10], minmaj7: [0, 3, 7, 11], maj7: [0, 4, 7, 11],
+  "7": [0, 4, 7, 10], dim7: [0, 3, 6, 9], hdim7: [0, 3, 6, 10], sus2: [0, 2, 7], sus4: [0, 5, 7],
+};
+
+const OPEN_SHAPES = new Set<string>();
+for (const pc of [0, 9, 7, 4, 2]) for (const q of ["maj", "7", "maj7"]) OPEN_SHAPES.add(`${pc}:${q}`);
+for (const pc of [9, 4, 2]) for (const q of ["min", "min7"]) OPEN_SHAPES.add(`${pc}:${q}`);
+for (const s of ["9:sus2", "2:sus2", "9:sus4", "2:sus4", "4:sus4"]) OPEN_SHAPES.add(s);
+
+export class ChordLabelError extends Error {}
+
+export interface Chord {
+  root: number | null; // pitch class, null for N and X
+  quality: Quality | null;
+  bass: number | null; // interval above the root, semitones
+  special: "N" | "X" | null;
+}
+
+const NO_CHORD: Chord = { root: null, quality: null, bass: null, special: "N" };
+const UNKNOWN: Chord = { root: null, quality: null, bass: null, special: "X" };
+
+export function parseNote(name: string): number {
+  const n = name.replace(/♯/g, "#").replace(/♭/g, "b");
+  const m = /^([A-G])((?:#|b)*)$/.exec(n);
+  if (!m) throw new ChordLabelError(`Not a note name: ${name}`);
+  let pc = NOTE_PC[m[1]];
+  for (const acc of m[2]) pc += acc === "#" ? 1 : -1;
+  return ((pc % 12) + 12) % 12;
+}
+
+export function parse(label: string): Chord {
+  if (label === "N") return NO_CHORD;
+  if (label === "X") return UNKNOWN;
+  const slash = label.indexOf("/");
+  const head = slash >= 0 ? label.slice(0, slash) : label;
+  const bass = slash >= 0 ? label.slice(slash + 1) : "";
+  const colon = head.indexOf(":");
+  const rootS = colon >= 0 ? head.slice(0, colon) : head;
+  const quality = colon >= 0 ? head.slice(colon + 1) : "maj";
+  if (!Object.hasOwn(SUFFIX, quality)) throw new ChordLabelError(`Unknown chord type in ${label}`);
+  const root = parseNote(rootS);
+  let bassIv: number | null = null;
+  if (slash >= 0) {
+    if (!Object.hasOwn(DEGREE_SEMITONES, bass)) throw new ChordLabelError(`Unknown bass degree in ${label}`);
+    bassIv = DEGREE_SEMITONES[bass] || null;
+  }
+  return { root, quality: quality as Quality, bass: bassIv, special: null };
+}
+
+export function isValidLabel(label: string): boolean {
+  try {
+    parse(label);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function toLabel(c: Chord): string {
+  if (c.special) return c.special;
+  let s = `${SHARP_NAMES[c.root!]}:${c.quality}`;
+  if (c.bass !== null) s += "/" + SEMITONE_DEGREE[c.bass];
+  return s;
+}
+
+export function makeLabel(root: number, quality: Quality): string {
+  return `${SHARP_NAMES[((root % 12) + 12) % 12]}:${quality}`;
+}
+
+export function noteNames(tonic: number | null, mode: Mode | null): string[] {
+  if (tonic === null || mode === null) return NEUTRAL_NAMES;
+  if (mode === "major" && tonic === 0) return NEUTRAL_NAMES;
+  if (mode === "minor" && tonic === 9) return NEUTRAL_MINOR_NAMES;
+  const flats = mode === "major" ? FLAT_MAJOR_TONICS : FLAT_MINOR_TONICS;
+  return flats.has(tonic) ? FLAT_NAMES : SHARP_NAMES;
+}
+
+function accidentals(s: string, unicode: boolean): string {
+  return unicode ? s.replace(/#/g, "♯").replace(/b/g, "♭") : s;
+}
+
+export function formatNote(pc: number, tonic: number | null = null, mode: Mode | null = null,
+  unicode = true): string {
+  return accidentals(noteNames(tonic, mode)[((pc % 12) + 12) % 12], unicode);
+}
+
+export function formatChord(label: string, tonic: number | null = null, mode: Mode | null = null,
+  unicode = true): string {
+  const c = parse(label);
+  if (c.special === "N") return "N.C.";
+  if (c.special === "X") return "?";
+  const names = noteNames(tonic, mode);
+  let root = names[c.root!];
+  let suffix = SUFFIX[c.quality!];
+  if (unicode) {
+    root = accidentals(root, true);
+    suffix = suffix.replace("b5", "♭5");
+  }
+  let s = root + suffix;
+  if (c.bass !== null) s += "/" + accidentals(names[(c.root! + c.bass) % 12], unicode);
+  return s;
+}
+
+export function formatKey(tonic: number, mode: Mode, unicode = true): string {
+  return formatNote(tonic, tonic, mode, unicode) + (mode === "minor" ? "m" : "");
+}
+
+export function transposeChord(c: Chord, semitones: number): Chord {
+  if (c.special) return c;
+  return { ...c, root: (((c.root! + semitones) % 12) + 12) % 12 };
+}
+
+export function transposeLabel(label: string, semitones: number): string {
+  return toLabel(transposeChord(parse(label), semitones));
+}
+
+export function simplifyChord(c: Chord): Chord {
+  if (c.special) return c;
+  return { root: c.root, quality: SIMPLE_QUALITY[c.quality!], bass: null, special: null };
+}
+
+export function simplifyLabel(label: string): string {
+  return toLabel(simplifyChord(parse(label)));
+}
+
+export interface CapoSuggestion {
+  capo: number;
+  score: number;
+  shapes: string[];
+}
+
+export function suggestCapo(chords: [string, number][], maxCapo = 9): CapoSuggestion {
+  const parsed = chords.map(([l, d]) => [parse(l), d] as [Chord, number]);
+  const total = parsed.reduce((s, [c, d]) => s + (c.special === null && d > 0 ? d : 0), 0);
+  let best = { capo: 0, score: 0 };
+  let bestScore = -1;
+  for (let capo = 0; capo <= maxCapo; capo++) {
+    let open = 0;
+    for (const [c, d] of parsed) {
+      if (c.special === null && d > 0) {
+        const s = transposeChord(c, -capo);
+        if (OPEN_SHAPES.has(`${s.root}:${s.quality}`)) open += d;
+      }
+    }
+    const score = total > 0 ? open / total : 0;
+    if (score > bestScore + 1e-9) {
+      bestScore = score;
+      best = { capo, score: Math.round(score * 10000) / 10000 };
+    }
+  }
+  const shapes: string[] = [];
+  for (const [c] of parsed) {
+    if (c.special === null) {
+      const l = toLabel(transposeChord(c, -best.capo));
+      if (!shapes.includes(l)) shapes.push(l);
+    }
+  }
+  return { ...best, shapes };
+}
+
+export interface DisplayOptions {
+  transpose: number;
+  capo: number;
+  simple: boolean;
+}
+
+/** The Harte label to show for a detected label: transposed, simplified, minus the capo. */
+export function displayLabel(label: string, o: DisplayOptions): string {
+  let c = parse(label);
+  if (o.simple) c = simplifyChord(c);
+  return toLabel(transposeChord(c, o.transpose - o.capo));
+}
+
+/** The key that displayed chord names are spelled in. */
+export function shapeKey(tonic: number | null, mode: Mode | null, o: DisplayOptions):
+  [number | null, Mode | null] {
+  if (tonic === null || mode === null) return [null, null];
+  return [(((tonic + o.transpose - o.capo) % 12) + 12) % 12, mode];
+}
+
+export function allLabels(): string[] {
+  const out: string[] = [];
+  for (let r = 0; r < 12; r++) for (const q of QUALITIES) out.push(`${SHARP_NAMES[r]}:${q}`);
+  return [...out, "N", "X"];
+}

@@ -48,6 +48,11 @@ def test_upload_analyse_sse_chords(client, media_files):
     assert events[-1] == "done"
     assert wait_done(client, a["id"])["state"] == "done"
 
+    hist = client.get(f"/api/analyses/{a['id']}/sheet")
+    assert hist.status_code == 200 and hist.json()["chords"]
+    detail = client.get(f"/api/songs/{song['id']}").json()
+    assert detail["estimates"]["fast"] > 0 and detail["analyses"][0]["id"] == a["id"]
+
     chords = client.get(f"/api/songs/{song['id']}/chords").json()
     assert chords["version"] == 0 and chords["edited"] is None
     sheet = parse_sheet(chords["detected"])

@@ -1,0 +1,114 @@
+// Mirrors src/chordlark/sheet.py (the ChordSheet model) and the API's JSON.
+
+export type Mode = "major" | "minor";
+
+export interface Key {
+  tonic: string;
+  mode: Mode;
+  confidence: number;
+}
+
+export interface ChordSegment {
+  start: number;
+  end: number;
+  label: string;
+  confidence: number;
+  alts: [string, number][];
+}
+
+export interface Section {
+  start: number;
+  end: number;
+  name: string;
+}
+
+export interface ChordSheet {
+  version: 1;
+  duration_s: number;
+  tempo_bpm: number | null;
+  beats_per_bar: number | null;
+  bar_offset: number;
+  key: Key | null;
+  beats: number[];
+  downbeats: number[];
+  chords: ChordSegment[];
+  sections: Section[];
+  made_with: { chords: string | null; beats: string | null; separation: string | null; helper: string | null };
+}
+
+export type AnalysisState = "queued" | "running" | "done" | "failed" | "cancelled";
+export type Quality = "fast" | "standard";
+
+export interface AnalysisSummary {
+  id: string;
+  state: AnalysisState;
+  quality: string;
+  stage: string | null;
+  progress: number;
+}
+
+export interface Analysis extends AnalysisSummary {
+  song_id: string;
+  stage_text: string | null;
+  error: string | null;
+  estimate_s: number | null;
+  seconds: number | null;
+  made_with: ChordSheet["made_with"] | null;
+  queue_position: number | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  kind: "audio" | "video";
+  source: string;
+  duration_s: number;
+  size: number;
+  video_dropped: boolean;
+  created_at: string;
+  key: Key | null;
+  tempo_bpm: number | null;
+  has_chords: boolean;
+  analysis: AnalysisSummary | null;
+  media_type: string;
+}
+
+export interface SongDetail extends Song {
+  original_filename: string | null;
+  source_url: string | null;
+  analyses: Analysis[];
+  estimates: Record<Quality, number>;
+}
+
+export interface ChordsView {
+  detected: ChordSheet | null;
+  edited: ChordSheet | null;
+  version: number;
+  analysis_id: string | null;
+  edited_analysis_id: string | null;
+}
+
+export interface SessionInfo {
+  authenticated: boolean;
+  auth: "password" | "none";
+  csrf_token: string;
+  config: {
+    max_upload_mb: number;
+    max_song_minutes: number;
+    youtube_import: boolean;
+    low_confidence: number;
+    analyzer: string;
+  } | null;
+}
+
+export interface ImportJob {
+  id: string;
+  url: string;
+  state: "queued" | "running" | "done" | "failed";
+  progress: number;
+  error: string | null;
+  song_id: string | null;
+}

@@ -43,6 +43,14 @@ def get_analysis(analysis_id: str, db=Depends(get_db)):
     return models.analysis_dict(db, models.get_analysis_row(db, analysis_id))
 
 
+@router.get("/analyses/{analysis_id}/sheet")
+def get_analysis_sheet(analysis_id: str, db=Depends(get_db)):
+    row = models.get_analysis_row(db, analysis_id)
+    if row["state"] != "done" or not row["sheet"]:
+        raise HTTPException(409, "This analysis has no chords.")
+    return json.loads(row["sheet"])
+
+
 @router.delete("/analyses/{analysis_id}")
 def cancel_analysis(analysis_id: str, db=Depends(get_db), jobs=Depends(get_jobs)):
     jobs.cancel(analysis_id)
