@@ -15,6 +15,7 @@ export default function Timeline({ sheet, namer, clock, lowConfidence, selected,
   const pps = ZOOMS[zoom];
   const width = Math.max(1, sheet.duration_s * pps);
   const scroller = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLDivElement>(null);
   const followRef = useRef(following);
   followRef.current = following;
@@ -24,15 +25,24 @@ export default function Timeline({ sheet, namer, clock, lowConfidence, selected,
     return bars.map((b) => ({ t: sheet.beats[b.start], n: b.number }));
   }, [sheet]);
 
-  // Move the playhead (and the view) without re-rendering.
+  // Move the playhead and the view on every frame, without re-rendering. Browsers round the
+  // scroll position to whole (device) pixels, which makes slow scrolling judder; the part the
+  // rounding leaves out is made up with a transform on the track, so it moves by exact amounts.
   useEffect(() => {
     const update = () => {
       const x = clock.time * pps;
       if (head.current) head.current.style.transform = `translateX(${x}px)`;
       const s = scroller.current;
-      if (s && followRef.current) {
-        const want = x - s.clientWidth * 0.3;
-        if (Math.abs(s.scrollLeft - want) > 2) s.scrollLeft = want;
+      const t = track.current;
+      if (!s || !t) return;
+      if (followRef.current) {
+        const max = s.scrollWidth - s.clientWidth;
+        const want = Math.max(0, Math.min(max, x - s.clientWidth * 0.3));
+        if (s.scrollLeft !== want) s.scrollLeft = want;
+        const rest = s.scrollLeft - want;
+        t.style.transform = Math.abs(rest) > 0.01 ? `translateX(${rest}px)` : "";
+      } else if (t.style.transform) {
+        t.style.transform = "";
       }
     };
     update();
@@ -58,7 +68,7 @@ export default function Timeline({ sheet, namer, clock, lowConfidence, selected,
       </div>
       <div ref={scroller} className="relative overflow-x-auto rounded-xl border border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900"
         onWheel={onUserScroll} onTouchStart={onUserScroll} data-testid="timeline">
-        <div className="relative h-28" style={{ width }}>
+        <div ref={track} className="relative h-28 will-change-transform" style={{ width }}>
           {barLines.map((b) => (
             <div key={b.t} className="absolute top-0 h-full border-l border-stone-200 dark:border-stone-800" style={{ left: b.t * pps }}>
               <span className="absolute left-1 top-0.5 text-[10px] text-stone-400">{b.n || ""}</span>
