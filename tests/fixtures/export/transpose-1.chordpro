@@ -1,0 +1,8 @@
+{title: Test Song}
+{key: Ab}
+{tempo: 96}
+{time: 4/4}
+{comment: Chords detected automatically by Chordlark. Some may be wrong.}
+{start_of_grid: shape="4x4"}
+| N.C. | Ab . . . | Fm7 . Db/F . | Eb7 . . . |
+{end_of_grid}

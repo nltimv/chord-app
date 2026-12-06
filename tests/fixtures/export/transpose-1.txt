@@ -1,0 +1,6 @@
+Test Song
+Key: Ab · 96 BPM · 4/4
+Chords detected automatically by Chordlark. Some may be wrong.
+
+pickup  | N.C.  |
+     1  | Ab    .     .     .     | Fm7   .     Db/F  .     | Eb7   .     .     .     |

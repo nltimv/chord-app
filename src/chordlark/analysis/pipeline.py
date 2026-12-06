@@ -1,0 +1,149 @@
+"""The real analyzer: decode → beats → chords → grid → key → validated sheet (plan §5)."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from .. import media
+from ..sheet import ChordSheet, Key, MadeWith
+from . import grid
+from .base import STAGE_START, AnalysisError, CancelFn, Cancelled, ProgressFn, Quality, Stage
+from .key import find_key
+from .weights import weights_path
+
+SAMPLE_RATE = 22050
+
+BEAT_MODEL = {Quality.FAST: "beat_this-small0", Quality.STANDARD: "beat_this-final0"}
+# Phase 0 chose ChordMini's BTC-CL checkpoint for every level: same network and speed as BTC,
+# and better results in our checks (docs/phase0.md).
+CHORD_MODEL = "btc-cl"
+CHORD_MODEL_NAME = {"btc": "btc-170", "btc-cl": "btc-cl-170"}
+
+
+class RealAnalyzer:
+    name = "real"
+
+    def __init__(self, models_dir: Path, threads: int | None = None):
+        self.models_dir = models_dir
+        self.threads = threads
+        self._beats: dict[str, object] = {}
+        self._chords: dict[str, object] = {}
+        self._torch_ready = False
+
+    def _setup_torch(self) -> None:
+        if self._torch_ready:
+            return
+        import torch
+
+        if self.threads:
+            torch.set_num_threads(self.threads)
+        self._torch_ready = True
+
+    def beat_tracker(self, quality: Quality):
+        from .beats import BeatTracker
+
+        name = BEAT_MODEL.get(quality, BEAT_MODEL[Quality.STANDARD])
+        if name not in self._beats:
+            self._beats[name] = BeatTracker(weights_path(self.models_dir, name))
+        return name, self._beats[name]
+
+    def chord_recognizer(self, name: str = CHORD_MODEL):
+        from .recognize import ChordRecognizer
+
+        if name not in self._chords:
+            self._chords[name] = ChordRecognizer(weights_path(self.models_dir, name))
+        return self._chords[name]
+
+    def preload(self, qualities: tuple[Quality, ...] = (Quality.FAST, Quality.STANDARD)) -> None:
+        self._setup_torch()
+        for q in qualities:
+            self.beat_tracker(q)
+        self.chord_recognizer()
+
+    def analyze(
+        self,
+        audio_path: Path,
+        quality: Quality,
+        on_progress: ProgressFn,
+        should_cancel: CancelFn,
+        chord_model: str = CHORD_MODEL,
+    ) -> ChordSheet:
+        if quality == Quality.BEST:
+            raise AnalysisError("Best quality (with instrument separation) is not available yet.")
+
+        def check() -> None:
+            if should_cancel():
+                raise Cancelled()
+
+        self._setup_torch()
+        on_progress(Stage.READING, STAGE_START[Stage.READING])
+        y = media.decode(audio_path, SAMPLE_RATE)
+        duration = round(len(y) / SAMPLE_RATE, 3)
+        if duration < 1:
+            raise AnalysisError("The song is too short to analyse.")
+        check()
+
+        on_progress(Stage.BEATS, STAGE_START[Stage.BEATS])
+        beat_name, tracker = self.beat_tracker(quality)
+        beats, downbeats = tracker.track(y, SAMPLE_RATE)
+        beats = [t for t in beats if 0 <= t < duration]
+        downbeats = [t for t in downbeats if 0 <= t < duration]
+        check()
+
+        on_progress(Stage.CHORDS, STAGE_START[Stage.CHORDS])
+        frames = self.chord_recognizer(chord_model).recognize(y, SAMPLE_RATE)
+        check()
+
+        on_progress(Stage.FINISHING, STAGE_START[Stage.FINISHING])
+        return build_sheet(
+            duration=duration,
+            beats=beats,
+            downbeats=downbeats,
+            frame_probs=frames.probs,
+            frame_times=frames.times,
+            labels=frames.labels,
+            chroma=frames.chroma,
+            made_with=MadeWith(
+                chords=CHORD_MODEL_NAME.get(chord_model, chord_model),
+                beats=beat_name.replace("-", " "),
+            ),
+        )
+
+
+def build_sheet(
+    *,
+    duration: float,
+    beats: list[float],
+    downbeats: list[float],
+    frame_probs,
+    frame_times,
+    labels,
+    chroma,
+    made_with: MadeWith,
+) -> ChordSheet:
+    """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key."""
+    bounds = grid.unit_boundaries(beats, duration)
+    probs = grid.unit_probs(frame_probs, frame_times, bounds)
+    chords = grid.segments(probs, bounds, labels)
+    db_idx = grid.snap_to_beats(beats, downbeats)
+    bpb = grid.estimate_meter(len(beats), db_idx)
+    reg = grid.regularize_downbeats(len(beats), db_idx, bpb)
+    key = find_key(chroma, [(c.label, c.end - c.start) for c in chords])
+    return ChordSheet(
+        duration_s=duration,
+        tempo_bpm=grid.estimate_tempo(beats),
+        beats_per_bar=bpb,
+        bar_offset=0,
+        key=Key(tonic=key.tonic_name, mode=key.mode, confidence=key.confidence) if key else None,
+        beats=beats,
+        downbeats=[beats[i] for i in reg],
+        chords=chords,
+        made_with=made_with,
+    )
+
+
+def timed_analyze(analyzer, path: Path, quality: Quality) -> tuple[ChordSheet, float]:
+    t0 = time.perf_counter()
+    sheet = analyzer.analyze(path, quality, lambda s, p: None, lambda: False)
+    return sheet, time.perf_counter() - t0

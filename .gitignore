@@ -1,0 +1,15 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+/models/
+/data/
+/web/node_modules/
+/web/dist/
+/web/test-results/
+/web/playwright-report/
+/src/chordlark/static/
+*.egg-info/
+dist/
+build/
