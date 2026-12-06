@@ -1,0 +1,105 @@
+"""Analyses: queue, status, cancel, and progress as server-sent events."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+from ... import models
+from ...analysis.base import STAGE_TEXT, Stage
+from ..deps import db as get_db
+from ..deps import jobs as get_jobs
+from ..deps import require_user
+
+router = APIRouter(dependencies=[Depends(require_user)])
+KEEPALIVE_S = 15
+
+
+class AnalysisBody(BaseModel):
+    quality: Literal["fast", "standard", "best"] = "standard"
+
+
+@router.post("/songs/{song_id}/analyses", status_code=202)
+def start_analysis(song_id: str, body: AnalysisBody, db=Depends(get_db), jobs=Depends(get_jobs)):
+    if body.quality == "best":
+        raise HTTPException(422, "Best quality (with instrument separation) is not available yet.")
+    aid = jobs.enqueue(song_id, body.quality)
+    return models.analysis_dict(db, models.get_analysis_row(db, aid))
+
+
+@router.get("/songs/{song_id}/analyses")
+def list_analyses(song_id: str, db=Depends(get_db)):
+    models.get_song_row(db, song_id)
+    return {"analyses": models.song_analyses(db, song_id)}
+
+
+@router.get("/analyses/{analysis_id}")
+def get_analysis(analysis_id: str, db=Depends(get_db)):
+    return models.analysis_dict(db, models.get_analysis_row(db, analysis_id))
+
+
+@router.delete("/analyses/{analysis_id}")
+def cancel_analysis(analysis_id: str, db=Depends(get_db), jobs=Depends(get_jobs)):
+    jobs.cancel(analysis_id)
+    return models.analysis_dict(db, models.get_analysis_row(db, analysis_id))
+
+
+def _sse(event: str, data: dict) -> bytes:
+    return f"event: {event}\ndata: {json.dumps(data)}\n\n".encode()
+
+
+@router.get("/analyses/{analysis_id}/events")
+async def analysis_events(analysis_id: str, request: Request, db=Depends(get_db),
+                          jobs=Depends(get_jobs)):  # fmt: skip
+    models.get_analysis_row(db, analysis_id)
+    queue = jobs.events.subscribe(analysis_id)
+
+    async def stream():
+        try:
+            # Start with the current state, so a late subscriber misses nothing.
+            row = models.get_analysis_row(db, analysis_id)
+            state = row["state"]
+            if state in ("done", "failed", "cancelled"):
+                data = {"state": state}
+                if state == "failed":
+                    data["error"] = row["error"]
+                yield _sse(state, data)
+                return
+            stage = row["stage"]
+            yield _sse("stage", {
+                "stage": stage, "text": STAGE_TEXT[Stage(stage)] if stage else "Waiting to start",
+                "progress": row["progress"], "state": state,
+                "queue_position": models.analysis_dict(db, row)["queue_position"],
+            })  # fmt: skip
+            while True:
+                if await request.is_disconnected():
+                    return
+                try:
+                    event, data = await asyncio.wait_for(queue.get(), KEEPALIVE_S)
+                except TimeoutError:
+                    # Also re-check the row, in case an event was missed.
+                    row = models.get_analysis_row(db, analysis_id)
+                    if row["state"] in ("done", "failed", "cancelled"):
+                        data = {"state": row["state"]}
+                        if row["error"]:
+                            data["error"] = row["error"]
+                        yield _sse(row["state"], data)
+                        return
+                    yield b": keepalive\n\n"
+                    continue
+                yield _sse(event, data)
+                if event in ("done", "failed", "cancelled"):
+                    return
+        finally:
+            jobs.events.unsubscribe(analysis_id, queue)
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
