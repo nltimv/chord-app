@@ -109,6 +109,8 @@ def fetch(models_dir: Path, names: list[str] | None = None, log=print) -> None:
             got = sha256_file(Path(tmp))
             if got != w.sha256:
                 raise RuntimeError(f"{w.filename}: checksum mismatch (got {got}, want {w.sha256})")
+            # mkstemp files are owner-only; weights are public and read by other users (Docker).
+            os.chmod(tmp, 0o644)
             os.replace(tmp, dest)
             log(f"{w.filename}: OK")
         finally:

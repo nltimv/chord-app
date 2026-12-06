@@ -25,7 +25,18 @@ dependencies = [
 
 [project.optional-dependencies]
 # Experimental YouTube import (off unless EXPERIMENTAL_YOUTUBE_IMPORT=true).
-youtube = ["yt-dlp[default]>=2025.11.12"]
+youtube = [
+    # yt-dlp's "default" extra without mutagen (GPL; it only embeds tags and thumbnails, which
+    # Chordlark doesn't use).
+    "yt-dlp>=2025.11.12",
+    "yt-dlp-ejs>=0.9.0",
+    "requests>=2.32.2",
+    "urllib3>=2.0.2",
+    "certifi",
+    "brotli",
+    "websockets>=13.0",
+    "pycryptodomex",
+]
 
 [project.scripts]
 chordlark = "chordlark.cli:main"

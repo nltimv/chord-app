@@ -325,7 +325,12 @@ export default function SongPage({ songId, config }: { songId: string; config: C
         <div className="min-w-0 flex-1">
           <Link href="/" className="no-print text-sm text-stone-500 hover:text-stone-800 dark:hover:text-stone-200">← All songs</Link>
           <Title song={song} onRenamed={(title) => setSong({ ...song, title })} />
-          <p className="text-sm text-stone-500 dark:text-stone-400">{meta.join(" · ")}</p>
+          <p className="text-sm text-stone-500 dark:text-stone-400">
+            {meta.join(" · ")}
+            {song.source_url && (
+              <> · <a href={song.source_url} target="_blank" rel="noreferrer noopener" className="underline hover:text-stone-800 dark:hover:text-stone-200">Source</a></>
+            )}
+          </p>
         </div>
         {sheet && (
           <div className="no-print flex flex-wrap gap-2">

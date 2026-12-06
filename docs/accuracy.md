@@ -1,0 +1,68 @@
+# Accuracy: what to expect
+
+Chordlark detects chords automatically. It gets many songs mostly right and some songs badly
+wrong. The app says so on every song page, marks the chords it is least sure of with a dotted
+underline, and makes fixing a chord a two-click job. Treat the result as a first draft.
+
+## How it works
+
+1. **Reading the song.** ffmpeg decodes the file to mono audio.
+2. **Finding the beat.** [beat_this](https://github.com/CPJKU/beat_this) (JKU Linz, 2024) finds
+   the beats and the downbeats (the first beat of each bar). *Fast* uses its small model,
+   *Standard* its full one. From these Chordlark works out the tempo and whether the song is in
+   3 or 4 (other meters are not detected; the grid then shows beats in groups of four).
+3. **Finding the chords.** A BTC transformer (Park et al., ISMIR 2019) with the
+   [ChordMini](https://github.com/ptnghia-j/ChordMini) "BTC-CL" weights listens to a
+   constant-Q spectrogram and gives, about every 0.09 seconds, a probability for each of 170
+   chords: 12 roots × 14 types (major, minor, 7, maj7, m7, 6, m6, sus2, sus4, dim, aug, dim7, m7♭5,
+   m(maj7)), "no chord" and "unclear".
+4. **Fitting chords to the beat.** The probabilities are averaged per beat and smoothed so a chord
+   only changes when the evidence is clear (a short flicker costs more than it gains).
+5. **Finding the key.** Krumhansl–Kessler key profiles on the song's pitch content, weighted by
+   the chords found.
+
+Nothing is sent anywhere; everything runs on your CPU.
+
+## What tends to go right
+
+- Songs with a clear band sound: guitar, piano or keyboard chords with bass and drums.
+- Pop, rock, folk and singer-songwriter songs with steady tempos.
+- Major and minor chords. With **Simple chords** on (the default), most remaining errors are about
+  the extras (7, sus4, and so on), which simple mode hides anyway.
+
+On generated test songs (clean synthesised chords with drums) every bar comes out right at both
+levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no public number for
+"your songs".
+
+## What tends to go wrong
+
+- **Related chords get mixed up**: Am and C, Em and G, Dm and F share two of their three notes.
+  The model's second guess is often the right one; it is listed first when you click a chord.
+- **Extended chords** (7ths, 6ths, sus) are often reported as the plain chord, or the other way
+  round.
+- **Slash chords** (G/B) are not detected: the bass note is not analysed yet.
+- **Bar lines one beat off.** If the downbeat is found on the wrong beat, every chord change looks
+  shifted. Use **Move bar lines** (← 1 beat / 1 beat →) to fix the whole song at once.
+- **Tempo changes, rubato and free time** (solo piano, classical) confuse the beat finder; chords
+  are then fitted to a poor grid.
+- **Songs where the voice carries the harmony**, a cappella, heavy distortion, or dense
+  orchestration.
+- **Meters other than 3 and 4**, such as 6/8 or 7/8, are shown as 3 or 4, or as plain beats.
+- **Tuning**: a song tuned noticeably away from A = 440 Hz may come out a semitone off.
+
+## Fixing chords
+
+- Click (or tap) any chord in the bar grid or the timeline. Playback jumps there and the editor
+  opens.
+- **Maybe it's…** lists the model's next guesses with their probabilities.
+- Or choose a **root** and a **type**. **From** (a time) changes the chord only from the beat you
+  clicked, splitting it in two.
+- **Remove change** joins the chord to the one before it.
+- **Save** stores your version; **Back to detected** throws it away. Exports and prints use the
+  saved chords.
+
+## Measuring it yourself
+
+`chordlark eval DIR` analyses every audio file in `DIR` that has a matching `.lab` file (Harte
+chord labels, as in the Isophonics and Billboard datasets) and prints the mir_eval scores (root,
+major/minor, MIREX and sevenths), weighted by duration.

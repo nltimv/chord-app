@@ -119,7 +119,7 @@ const BarView = memo(function BarView({ index, bar, cells, metered, activeBeat, 
           const isNow = c.beat === activeBeat;
           const isSel = selected !== null && c.chord === selected;
           return (
-            <button key={c.beat} data-space-plays data-beat={c.beat} onClick={() => onPick(beats[c.beat])}
+            <button key={c.beat} data-space-plays data-beat={c.beat} data-now={isNow || undefined} onClick={() => onPick(beats[c.beat])}
               aria-label={`${metered ? `Bar ${bar.number || "pickup"}, beat ${i + 1}` : `Beat ${c.beat + 1}`}${c.name ? `: ${c.name}` : ""}`}
               className={`relative h-14 min-w-0 text-left transition-colors ${i > 0 ? "border-l border-stone-100 dark:border-stone-800/70" : ""} ${isSel
                 ? "bg-glow-200/50 dark:bg-amber-900/40"
