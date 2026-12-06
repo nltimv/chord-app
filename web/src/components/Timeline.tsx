@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Clock } from "../lib/clock";
 import type { Namer } from "../lib/display";
+import { fitChord, measureChord } from "../lib/fit";
 import { lastAtOrBefore, sheetBars } from "../lib/sheet";
 import type { ChordSheet } from "../lib/types";
 
@@ -76,16 +77,21 @@ export default function Timeline({ sheet, namer, clock, lowConfidence, selected,
           ))}
           {sheet.chords.map((c, i) => {
             const isN = c.label === "N";
+            const blockWidth = Math.max(2, (c.end - c.start) * pps - 2);
+            const name = namer(c.label);
+            // The block's padding and borders take 14 px; very short blocks just show what fits.
+            const fit = fitChord(name, blockWidth - 14, 18, 10, measureChord);
             return (
               <button key={i} onClick={(e) => pick(e.clientX)}
                 className={`absolute top-5 h-16 overflow-hidden rounded-md border px-1.5 text-left transition-colors ${selected === i
                   ? "border-glow-400 bg-glow-200/60 dark:bg-amber-900/50"
                   : isN ? "border-transparent bg-stone-100/60 text-stone-400 dark:bg-stone-800/40"
                     : "border-lark-200 bg-lark-50 hover:bg-lark-100 dark:border-lark-900 dark:bg-lark-950/50 dark:hover:bg-lark-900/60"}`}
-                style={{ left: c.start * pps + 1, width: Math.max(2, (c.end - c.start) * pps - 2) }}
-                aria-label={`${namer(c.label)} at ${Math.floor(c.start / 60)}:${String(Math.floor(c.start % 60)).padStart(2, "0")}`}>
-                <span className={`chord-font whitespace-nowrap text-lg font-semibold ${c.confidence < lowConfidence ? "unsure" : ""}`}>
-                  {namer(c.label)}
+                style={{ left: c.start * pps + 1, width: blockWidth }}
+                aria-label={`${name} at ${Math.floor(c.start / 60)}:${String(Math.floor(c.start % 60)).padStart(2, "0")}`}>
+                <span className={`chord-font block font-semibold ${c.confidence < lowConfidence ? "unsure" : ""}`}
+                  style={{ fontSize: fit.size, lineHeight: fit.lines.length === 3 ? 1.05 : fit.lines.length === 2 ? 1.1 : 1.5 }}>
+                  {fit.lines.map((line, k) => <span key={k} className="block overflow-hidden whitespace-nowrap">{line}</span>)}
                 </span>
               </button>
             );

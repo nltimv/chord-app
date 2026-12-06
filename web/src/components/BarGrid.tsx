@@ -1,8 +1,9 @@
 // The bar grid: one cell per beat, bars numbered, the current beat lit. It follows playback and
 // stops following when the person scrolls; "Back to now" turns following on again.
-import { memo, useEffect, useMemo, useRef, type RefObject } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useClock, type Clock } from "../lib/clock";
 import type { Namer } from "../lib/display";
+import { fitChord, measureChord } from "../lib/fit";
 import { chordIndexAt, gridBars, lastAtOrBefore, type Bar } from "../lib/sheet";
 import type { ChordSheet } from "../lib/types";
 
@@ -26,6 +27,7 @@ interface Props {
 }
 
 export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, onPick, following, stickyRef }: Props) {
+  const container = useRef<HTMLDivElement>(null);
   const { bars, metered } = useMemo(() => gridBars(sheet), [sheet]);
   const cells = useMemo(() => {
     const out: Cell[][] = [];
@@ -60,9 +62,24 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
     return m;
   }, [bars, sheet.beats.length]);
 
+  // Every bar is equally wide: measure one, so chord names can be fitted to their cells.
+  const [barWidth, setBarWidth] = useState(0);
+  const [maxSize, setMaxSize] = useState(18);
+  useEffect(() => {
+    const first = container.current?.querySelector<HTMLElement>("[data-cells]");
+    if (!first) return;
+    const measure = () => {
+      setBarWidth(first.clientWidth);
+      setMaxSize(window.matchMedia("(min-width: 640px)").matches ? 20 : 18);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(first);
+    return () => ro.disconnect();
+  }, [bars.length]);
+
   const activeBeat = useClock(clock, (c) => lastAtOrBefore(sheet.beats, c.time + 0.02));
   const activeBar = activeBeat >= 0 ? beatBar[activeBeat] : -1;
-  const container = useRef<HTMLDivElement>(null);
 
   // Keep the current bar in view while following.
   useEffect(() => {
@@ -93,7 +110,7 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
       )}
       <div className="grid grid-cols-2 gap-x-1.5 gap-y-3 sm:grid-cols-4" data-testid="bar-grid">
         {bars.map((b, k) => (
-          <BarView key={k} index={k} bar={b} cells={cells[k]} metered={metered}
+          <BarView key={k} index={k} bar={b} cells={cells[k]} metered={metered} width={barWidth} maxSize={maxSize}
             activeBeat={k === activeBar ? activeBeat : -1} selected={selected} onPick={onPick} beats={sheet.beats} />
         ))}
       </div>
@@ -101,17 +118,23 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
   );
 }
 
-const BarView = memo(function BarView({ index, bar, cells, metered, activeBeat, selected, onPick, beats }: {
-  index: number; bar: Bar; cells: Cell[]; metered: boolean; activeBeat: number; selected: number | null;
-  onPick: (t: number) => void; beats: number[];
+// Space a chord name leaves free in its cells: its left offset, the cell border and a little room
+// on the right.
+const NAME_INSET = 12;
+const MIN_SIZE = 10;
+
+const BarView = memo(function BarView({ index, bar, cells, metered, width, maxSize, activeBeat, selected, onPick, beats }: {
+  index: number; bar: Bar; cells: Cell[]; metered: boolean; width: number; maxSize: number; activeBeat: number;
+  selected: number | null; onPick: (t: number) => void; beats: number[];
 }) {
   const active = activeBeat >= 0;
+  const cellWidth = width / Math.max(1, cells.length);
   return (
     <div data-bar={index} className="scroll-target print-avoid-break min-w-0">
       <div className="h-4 pl-1 text-[10px] leading-4 text-stone-400 tabular-nums">
         {metered ? (bar.number === 0 ? "pickup" : bar.number) : ""}
       </div>
-      <div className={`print-plain grid overflow-hidden rounded-lg border ${active
+      <div data-cells className={`print-plain grid overflow-hidden rounded-lg border ${active
         ? "border-lark-400 bg-lark-50/70 dark:border-lark-700 dark:bg-lark-950/40"
         : "border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900"}`}
         style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
@@ -124,12 +147,8 @@ const BarView = memo(function BarView({ index, bar, cells, metered, activeBeat, 
               className={`relative h-14 min-w-0 text-left transition-colors ${i > 0 ? "border-l border-stone-100 dark:border-stone-800/70" : ""} ${isSel
                 ? "bg-glow-200/50 dark:bg-amber-900/40"
                 : isNow ? "bg-lark-100 dark:bg-lark-900/60" : "hover:bg-stone-100 dark:hover:bg-stone-800"}`}>
-              {c.name !== null && (
-                <span className={`chord-font pointer-events-none absolute left-1.5 top-1.5 z-10 truncate pr-1 text-lg font-semibold leading-6 sm:text-xl ${c.unsure ? "unsure" : ""}`}
-                  style={{ width: `calc(${c.span * 100}% - 0.375rem)` }}>
-                  {c.name}
-                </span>
-              )}
+              {c.name !== null && <CellName name={c.name} span={c.span} unsure={c.unsure}
+                room={cellWidth ? c.span * cellWidth - NAME_INSET : 0} maxSize={maxSize} />}
               <span className={`absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full ${isNow
                 ? "bg-glow-500" : "bg-stone-300 dark:bg-stone-700"}`} aria-hidden="true" />
             </button>
@@ -139,3 +158,23 @@ const BarView = memo(function BarView({ index, bar, cells, metered, activeBeat, 
     </div>
   );
 });
+
+/** A chord name over the cells it lasts for (to the next change in the bar), fitted to them. */
+function CellName({ name, span, unsure, room, maxSize }: {
+  name: string; span: number; unsure: boolean; room: number; maxSize: number;
+}) {
+  const style = { width: `calc(${span * 100}% - 0.375rem)` };
+  const cls = `chord-font pointer-events-none absolute left-1.5 top-1.5 z-10 pr-1 font-semibold ${unsure ? "unsure" : ""}`;
+  if (!room) {
+    // Not measured yet (first paint): the plain look, cut short if needed.
+    return <span className={`${cls} truncate text-lg leading-6 sm:text-xl`} style={style}>{name}</span>;
+  }
+  const fit = fitChord(name, room, maxSize, MIN_SIZE, measureChord);
+  const n = fit.lines.length;
+  return (
+    <span className={cls} data-lines={n > 1 ? n : undefined}
+      style={{ ...style, fontSize: fit.size, lineHeight: n === 3 ? 1.05 : n === 2 ? 1.1 : "1.5rem" }}>
+      {fit.lines.map((line, i) => <span key={i} className="block truncate">{line}</span>)}
+    </span>
+  );
+}
