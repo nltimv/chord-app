@@ -5,6 +5,7 @@ All plain code, no models: unit-tested in tests/test_grid.py.
 
 from __future__ import annotations
 
+import bisect
 from collections import Counter
 from collections.abc import Sequence
 
@@ -14,6 +15,15 @@ from ..sheet import ChordSegment
 
 DEFAULT_PERIOD_S = 0.5
 SWITCH_PENALTY = 0.7  # log-probability cost of changing chord between two beats
+# A chord that is anticipated (a "push", played half a beat before the bar line) fills only the
+# second half of the beat before it. Chord charts write it on the beat after, and so do we:
+# the second half of each beat counts less in the vote for that beat's chord, and a change on a
+# weak beat (not a bar line, not the middle of a 4/4 bar) costs a little more, which settles the
+# remaining near-ties in favour of the bar line. Measured on generated songs with pushes, chords
+# on every beat, human timing and 70-170 BPM (docs/phase0.md).
+WEAK_BEAT_PENALTY = 0.2
+# Weight of the second half of each beat in the chord vote (the first half counts 1).
+LATE_HALF_WEIGHT = 0.3
 MIN_ALT_PROB = 0.02
 N_ALTS = 3
 
@@ -136,15 +146,72 @@ def unit_boundaries(beats: Sequence[float], duration: float) -> np.ndarray:
     return np.array([0.0, *inner, duration])
 
 
-def unit_probs(frame_probs: np.ndarray, frame_times: np.ndarray, bounds: np.ndarray) -> np.ndarray:
-    """Average the frame probabilities inside each unit (a soft majority vote)."""
+def switch_costs(
+    bounds: np.ndarray, beats: Sequence[float], bar_lines: Sequence[int], bpb: int | None
+) -> np.ndarray:
+    """Cost of a chord change at the start of each unit, from its place in the bar.
+
+    ``bounds`` are unit boundaries from :func:`unit_boundaries`, ``bar_lines`` the beat indices of
+    the bar lines (from :func:`regularize_downbeats`). Changes on a bar line, or halfway through a
+    4/4 bar, cost ``SWITCH_PENALTY``; changes on other beats cost ``WEAK_BEAT_PENALTY`` more.
+    Without a meter every change costs the same. Element 0 (the first unit) is unused.
+    """
+    n_units = len(bounds) - 1
+    costs = np.full(n_units, SWITCH_PENALTY)
+    if not bpb or not bar_lines or not len(beats):
+        return costs
+    b = np.asarray(beats, dtype=float)
+    lines = sorted(bar_lines)
+    # Beat number of each unit start: real beats by their index; the extrapolated units before
+    # the first and after the last real beat are counted on from there.
+    inner = bounds[1:-1]
+    number = np.full(len(inner), -1 << 30)
+    for k, t in enumerate(inner):
+        j = int(np.searchsorted(b, t - 1e-6))
+        if j < len(b) and abs(b[j] - t) <= 1e-6:
+            number[k] = j
+    real = np.flatnonzero(number > -1 << 30)
+    if not real.size:
+        return costs
+    k0, k1 = int(real[0]), int(real[-1])
+    for k in range(len(inner)):
+        if k < k0:
+            number[k] = number[k0] - (k0 - k)
+        elif k > k1:
+            number[k] = number[k1] + (k - k1)
+    for u in range(1, n_units):
+        beat = int(number[u - 1])
+        i = bisect.bisect_right(lines, beat) - 1
+        pos = (beat - lines[max(i, 0)]) % bpb
+        if not (pos == 0 or (bpb == 4 and pos == 2)):
+            costs[u] += WEAK_BEAT_PENALTY
+    return costs
+
+
+def unit_probs(
+    frame_probs: np.ndarray,
+    frame_times: np.ndarray,
+    bounds: np.ndarray,
+    late_weight: float | None = None,
+) -> np.ndarray:
+    """Average the frame probabilities inside each unit (a soft majority vote).
+
+    Frames in the second half of a unit count ``late_weight`` times as much as those in the
+    first half, so a chord that only arrives halfway through a beat (anticipated, or "pushed")
+    belongs to the next beat, as a chord chart would write it.
+    """
+    if late_weight is None:
+        late_weight = LATE_HALF_WEIGHT
     n_units = len(bounds) - 1
     k = frame_probs.shape[1]
     idx = np.searchsorted(bounds, frame_times, side="right") - 1
     idx = np.clip(idx, 0, n_units - 1)
+    width = np.maximum(bounds[idx + 1] - bounds[idx], 1e-9)
+    late = (frame_times - bounds[idx]) / width >= 0.5
+    w = np.where(late, late_weight, 1.0)
     sums = np.zeros((n_units, k), dtype=np.float64)
-    np.add.at(sums, idx, frame_probs)
-    counts = np.bincount(idx, minlength=n_units).astype(np.float64)
+    np.add.at(sums, idx, frame_probs * w[:, None])
+    counts = np.bincount(idx, weights=w, minlength=n_units).astype(np.float64)
     out = np.empty_like(sums)
     has = counts > 0
     out[has] = sums[has] / counts[has, None]
@@ -158,17 +225,21 @@ def unit_probs(frame_probs: np.ndarray, frame_times: np.ndarray, bounds: np.ndar
     return out
 
 
-def viterbi(log_probs: np.ndarray, switch_penalty: float = SWITCH_PENALTY) -> np.ndarray:
-    """Most likely label path where every change of label costs ``switch_penalty``."""
+def viterbi(
+    log_probs: np.ndarray, switch_penalty: float | np.ndarray = SWITCH_PENALTY
+) -> np.ndarray:
+    """Most likely label path where a change of label into step t costs ``switch_penalty[t]``
+    (or the same for every step, given a number)."""
     n, k = log_probs.shape
     if n == 0:
         return np.zeros(0, dtype=int)
+    pen = np.broadcast_to(np.asarray(switch_penalty, dtype=float), (n,))
     delta = log_probs[0].copy()
     back = np.zeros((n, k), dtype=np.int32)
     ar = np.arange(k)
     for t in range(1, n):
         best = int(np.argmax(delta))
-        switch = delta[best] - switch_penalty
+        switch = delta[best] - pen[t]
         stay = delta >= switch
         back[t] = np.where(stay, ar, best)
         delta = np.where(stay, delta, switch) + log_probs[t]
@@ -183,9 +254,12 @@ def segments(
     probs: np.ndarray,
     bounds: np.ndarray,
     labels: Sequence[str],
-    switch_penalty: float = SWITCH_PENALTY,
+    switch_penalty: float | np.ndarray = SWITCH_PENALTY,
 ) -> list[ChordSegment]:
-    """Smooth unit probabilities into chord segments with confidences and alternatives."""
+    """Smooth unit probabilities into chord segments with confidences and alternatives.
+
+    ``switch_penalty`` is one cost for every change, or one per unit (see :func:`switch_costs`).
+    """
     log_probs = np.log(np.maximum(probs, 1e-9))
     path = viterbi(log_probs, switch_penalty)
     widths = np.diff(bounds)

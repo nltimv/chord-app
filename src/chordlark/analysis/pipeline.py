@@ -123,12 +123,13 @@ def build_sheet(
     made_with: MadeWith,
 ) -> ChordSheet:
     """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key."""
-    bounds = grid.unit_boundaries(beats, duration)
-    probs = grid.unit_probs(frame_probs, frame_times, bounds)
-    chords = grid.segments(probs, bounds, labels)
     db_idx = grid.snap_to_beats(beats, downbeats)
     bpb = grid.estimate_meter(len(beats), db_idx)
     reg = grid.regularize_downbeats(len(beats), db_idx, bpb)
+    bounds = grid.unit_boundaries(beats, duration)
+    probs = grid.unit_probs(frame_probs, frame_times, bounds)
+    costs = grid.switch_costs(bounds, beats, reg, bpb)
+    chords = grid.segments(probs, bounds, labels, costs)
     key = find_key(chroma, [(c.label, c.end - c.start) for c in chords])
     return ChordSheet(
         duration_s=duration,

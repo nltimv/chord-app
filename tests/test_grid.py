@@ -87,6 +87,45 @@ def test_minimum_length_is_one_beat():
         assert s.end - s.start >= 0.5 - 1e-6
 
 
+def _sheet(beats, downbeats, segs, duration):
+    probs, times = frames_for(segs, duration, frame_s=0.05)
+    return build_sheet(duration=duration, beats=beats, downbeats=downbeats, frame_probs=probs,
+                       frame_times=times, labels=LABELS, chroma=None,
+                       made_with=MadeWith(chords="test"))
+
+
+def test_pushed_chord_goes_on_the_bar_line():
+    # 4/4 at 120 BPM, bars at 0, 2, 4, 6 s. G is played half a beat early (at 1.75 s), as a
+    # "push" into bar 2; a chart writes it on the bar line.
+    beats = [i * 0.5 for i in range(16)]
+    sheet = _sheet(beats, [0.0, 2.0, 4.0, 6.0], [(0, 1.75, 0), (1.75, 4.0, 1), (4.0, 8.0, 2)], 8.0)
+    assert [(c.start, c.label) for c in sheet.chords] == [
+        (0.0, "C:maj"), (2.0, "G:maj"), (4.0, "A:min")]
+
+
+def test_changes_on_weak_beats_stay_there():
+    # A chord on every beat, and a change on beat 4 that starts on the beat: all kept in place.
+    beats = [i * 0.5 for i in range(16)]
+    segs = [(0, 0.5, 0), (0.5, 1.0, 1), (1.0, 1.5, 2), (1.5, 2.0, 3), (2.0, 3.5, 0), (3.5, 8.0, 1)]
+    sheet = _sheet(beats, [0.0, 2.0, 4.0, 6.0], segs, 8.0)
+    assert [(c.start, c.label) for c in sheet.chords] == [
+        (0.0, "C:maj"), (0.5, "G:maj"), (1.0, "A:min"), (1.5, "F:maj"), (2.0, "C:maj"),
+        (3.5, "G:maj")]
+
+
+def test_switch_costs_follow_the_bar():
+    beats = [1.0 + i * 0.5 for i in range(12)]  # bars from beat 1 (1.5 s): beat 0 is a pickup
+    bounds = grid.unit_boundaries(beats, 8.0)
+    costs = grid.switch_costs(bounds, beats, [1, 5, 9], 4)
+    starts = bounds[1:-1]
+    strong = {round(float(t), 3) for t, c in zip(starts, costs[1:], strict=True)
+              if c == grid.SWITCH_PENALTY}
+    # Bar lines and mid-bar beats, also in the extrapolated units before and after the beats.
+    assert strong == {0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5, 7.5}
+    assert set(costs[1:]) == {grid.SWITCH_PENALTY, grid.SWITCH_PENALTY + grid.WEAK_BEAT_PENALTY}
+    assert (grid.switch_costs(bounds, beats, [], None) == grid.SWITCH_PENALTY).all()
+
+
 def test_build_sheet_with_pickup():
     # Beat 0 is a pickup; bars of four from beat 1.
     beats = [0.5 + i * 0.5 for i in range(17)]

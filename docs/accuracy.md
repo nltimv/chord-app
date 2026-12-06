@@ -17,7 +17,10 @@ underline, and makes fixing a chord a two-click job. Treat the result as a first
    chords: 12 roots × 14 types (major, minor, 7, maj7, m7, 6, m6, sus2, sus4, dim, aug, dim7, m7♭5,
    m(maj7)), "no chord" and "unclear".
 4. **Fitting chords to the beat.** The probabilities are averaged per beat and smoothed so a chord
-   only changes when the evidence is clear (a short flicker costs more than it gains).
+   only changes when the evidence is clear (a short flicker costs more than it gains). The start
+   of each beat counts more than its second half, and a change on the bar line is slightly
+   preferred, so a chord that is played half a beat early (a "push") is written on the beat it
+   leads into, as a chord chart would.
 5. **Finding the key.** Krumhansl–Kessler key profiles on the song's pitch content, weighted by
    the chords found.
 

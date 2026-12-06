@@ -61,5 +61,13 @@ Tempo: the median beat interval is quantised by beat_this's 20 ms frames (140 BP
   taper so each frame is decided mostly by windows where it sits near the middle.
 - **Smoothing:** the per-beat chord probabilities go through a Viterbi pass where every change
   costs 0.7 (log-probability). This removes one-beat flickers without hiding real changes.
+- **Pushed chords:** a chord played half a beat before the bar line used to land one whole beat
+  early, because it fills half of the beat before. The second half of each beat now counts 0.3 in
+  that beat's vote, and a change on a weak beat (not a bar line or the middle of a 4/4 bar) costs
+  0.2 more. On generated songs (pushes, two chords a bar, changes on beats 2 and 4, a chord on
+  every beat; 70–170 BPM; onsets moved by up to ±40 ms or 60 ms late) the changes that are not
+  on the charted beat went from 156 to 59 out of 780; at 100 BPM with exact timing, from 44 to 0
+  out of 260. What remains is mostly at 140 BPM and above (a chord on every beat, or pushed
+  chords two to a bar), where a beat is only four or five of the model's 0.09-second frames.
 - **Key:** Krumhansl–Kessler profiles on the CQT chroma, plus the chord-tone histogram and a bonus
   for the tonic chord's share of the song.
