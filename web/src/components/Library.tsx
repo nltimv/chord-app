@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { api, ApiError, uploadSong } from "../lib/api";
 import { soundingKey } from "../lib/display";
 import { formatDate, formatSize, formatTime } from "../lib/format";
+import { forgetPrefs } from "../lib/prefs";
 import type { ImportJob, SessionInfo, Song } from "../lib/types";
 import { Link, navigate } from "../router";
 import { Banner, ProgressBar, Spinner } from "./ui";
@@ -229,9 +230,13 @@ function SongRow({ song, onChange, onDelete }: { song: Song; onChange: (s: Song)
     if (!window.confirm(`Delete "${song.title}"? Its file and chords are removed for good.`)) return;
     try {
       await api.deleteSong(song.id);
+      forgetPrefs(song.id);
       onDelete();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) onDelete();
+      if (err instanceof ApiError && err.status === 404) {
+        forgetPrefs(song.id);
+        onDelete();
+      }
       else setError((err as Error).message);
     }
   };
