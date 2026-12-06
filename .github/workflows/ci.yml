@@ -14,6 +14,10 @@ concurrency:
 env:
   UV_VERSION: "0.11.32"
   NODE_VERSION: "22"
+  HELM_VERSION: v4.3.2
+  KIND_VERSION: v0.33.0
+  KUBECTL_VERSION: v1.37.0
+  KUBECONFORM_VERSION: v0.8.0
 
 jobs:
   python:
@@ -107,6 +111,26 @@ jobs:
           path: web/playwright-report
           retention-days: 7
 
+  chart:
+    name: Helm chart (Helm ${{ matrix.helm }})
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        helm: [v3.22.1, v4.3.2]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ matrix.helm }}
+      - name: Install kubeconform
+        run: |
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" | tar -xz -C "$RUNNER_TEMP/bin" kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Lint, render and validate
+        run: scripts/check_chart.sh
+
   docker:
     name: Docker image (${{ matrix.platform }})
     runs-on: ubuntu-24.04
@@ -117,6 +141,9 @@ jobs:
         platform: [linux/amd64, linux/arm64]
     steps:
       - uses: actions/checkout@v5
+      - name: Free disk space for the image and the cluster
+        if: matrix.platform == 'linux/amd64'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: docker/setup-qemu-action@v3
         if: matrix.platform == 'linux/arm64'
       - uses: docker/setup-buildx-action@v3
@@ -132,3 +159,22 @@ jobs:
       - name: Runs with no network access
         if: matrix.platform == 'linux/amd64'
         run: scripts/smoke_image.sh chordlark:ci
+      - uses: azure/setup-helm@v4
+        if: matrix.platform == 'linux/amd64'
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - uses: helm/kind-action@v1
+        if: matrix.platform == 'linux/amd64'
+        with:
+          version: ${{ env.KIND_VERSION }}
+          kubectl_version: ${{ env.KUBECTL_VERSION }}
+          cluster_name: chordlark
+      - name: Helm chart works in a cluster
+        if: matrix.platform == 'linux/amd64'
+        run: scripts/test_chart.sh chordlark:ci
+      - name: Cluster state on failure
+        if: failure() && matrix.platform == 'linux/amd64'
+        run: |
+          kubectl get all,pvc,networkpolicy -A || true
+          kubectl describe pods -A -l app.kubernetes.io/name=chordlark || true
+          for ns in default restricted; do kubectl logs -n "$ns" -l app.kubernetes.io/name=chordlark --tail=200 || true; done

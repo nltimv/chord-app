@@ -1,0 +1,10 @@
+auth:
+  mode: none
+  behindLoginProxy: true
+persistence:
+  enabled: false
+networkPolicy:
+  enabled: true
+image:
+  repository: registry.example.com/chordlark
+  digest: sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef

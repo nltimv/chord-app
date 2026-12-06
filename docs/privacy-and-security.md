@@ -72,6 +72,10 @@ proxies work too: allow request bodies up to `MAX_UPLOAD_MB`, and don't buffer r
 On a home network without HTTPS, changing the port mapping to `"8080:8080"` works, but the password
 then travels unencrypted.
 
+On Kubernetes, the [Helm chart](../charts/chordlark/README.md) covers the same ground: an ingress
+with HTTPS, trusted forwarded headers, and a network policy that keeps out everything but the
+ingress controller and blocks all outbound connections.
+
 ## Reporting a problem
 
 Please open an issue for security problems that are not sensitive; for anything that could put

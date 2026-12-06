@@ -57,6 +57,16 @@ Songs, chords and settings are kept in the `chordlark-data` volume. To reach Cho
 devices, put it behind a reverse proxy with HTTPS; see
 [docs/privacy-and-security.md](docs/privacy-and-security.md).
 
+### On Kubernetes
+
+A Helm chart is in [charts/chordlark](charts/chordlark/README.md): one pod with a volume for the
+library, a generated password, an optional ingress, and a network policy that blocks all outbound
+traffic. Build and push the image to your registry first (there is no public image yet), then:
+
+```bash
+helm install chordlark ./charts/chordlark --namespace chordlark --create-namespace --set image.repository=registry.example.com/chordlark
+```
+
 ## Command line
 
 The same analysis is available without the web app:
@@ -75,6 +85,7 @@ chordpro|txt|json`, `--transpose`, `--capo N|auto`, `--simple`, `--out FILE`.
 - [Privacy and security](docs/privacy-and-security.md): what is stored, network access, running
   it on a server.
 - [YouTube import (experimental)](docs/youtube-import.md).
+- [Helm chart](charts/chordlark/README.md): running it on Kubernetes.
 - [Phase 0 notes](docs/phase0.md): models chosen, timings, measurements.
 - [Third-party notices](THIRD_PARTY_NOTICES.md): every component and its license.
 
@@ -115,8 +126,15 @@ uv run pytest -m models
 cd web && npm test && npm run build && npx playwright test
 ```
 
+```bash
+scripts/check_chart.sh
+```
+
 `pytest -m models` runs the real models on generated songs. The Playwright walkthrough starts the
-server with the mock analyzer and runs at desktop and phone size. `chordlark eval` scores the
+server with the mock analyzer and runs at desktop and phone size. `scripts/check_chart.sh` lints and
+validates the Helm chart (it needs helm and kubeconform); `scripts/test_chart.sh IMAGE` installs it
+into a [kind](https://kind.sigs.k8s.io/) cluster (`kind create cluster --name chordlark`) and checks
+it there. `chordlark eval` scores the
 chords against `.lab` files with mir_eval.
 
 ## License
