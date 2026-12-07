@@ -17,9 +17,9 @@ tests again.
 
 ## Versions
 
-The version comes from the tag (`v1.2.3` → `1.2.3`, and `v0.1` → `0.1.0`); the build number is the release workflow's
-run number, so it goes up with every release and differs if the same version is ever tagged
-again. With build 42:
+The version comes from the tag (`v1.2.3` → `1.2.3`, and `v0.1` → `0.1.0`); the build number is
+the release workflow's run number, so it goes up with every release and differs if the same
+version is ever tagged again. With build 42:
 
 | What | Version or tags |
 |---|---|
