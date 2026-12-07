@@ -3,31 +3,40 @@
 Runs [Chordlark](../../README.md) on Kubernetes: one pod, a volume for the library, and optionally
 an ingress and a network policy.
 
-Requirements: Kubernetes 1.25 or newer, Helm 3.8 or newer (Helm 4 works too), a storage class
-that provides `ReadWriteOnce` volumes, and the Chordlark image in a registry the cluster can pull
-from. Nodes can be x86-64 or arm64.
+Requirements: Kubernetes 1.25 or newer, Helm 3.8 or newer (Helm 4 works too) and a storage class
+that provides `ReadWriteOnce` volumes. Nodes can be x86-64 or arm64.
 
-## 1. Build and push the image
+## 1. Install
 
-There is no public image yet, so build it from this repository and push it to your own registry:
+Released charts and images are published to the GitHub Container Registry (see
+[docs/releasing.md](../../docs/releasing.md)):
 
 ```bash
-docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/chordlark:0.1.0 --push .
+helm install chordlark oci://ghcr.io/nltimv/charts/chordlark --namespace chordlark --create-namespace
 ```
 
-Build only the platform your nodes use to save time (for example `--platform linux/amd64`). The
-image is about 3.2 GB and holds the model weights, so the pod needs no internet access. If your
+This installs the newest release; add `--version 1.2.3+42` for a particular one. Each chart deploys
+the image it was released with (`ghcr.io/nltimv/chordlark:1.2.3_42` for chart `1.2.3+42`); set
+`image.tag`, or `image.digest`, to run another one. The image is about 3.2 GB and holds the model
+weights, so the pod needs no internet access.
+
+To run your own build instead, build the image from this repository, push it to a registry your
+cluster can pull from, and install the chart from the repository:
+
+```bash
+docker buildx build --platform linux/amd64,linux/arm64 -t registry.example.com/chordlark:dev --push .
+```
+
+```bash
+helm install chordlark ./charts/chordlark --namespace chordlark --create-namespace --set image.repository=registry.example.com/chordlark --set image.tag=dev
+```
+
+Build only the platform your nodes use to save time (for example `--platform linux/amd64`). If your
 registry needs a login, create a pull secret and list it in `imagePullSecrets`.
 
-## 2. Install
+## 2. Log in
 
-```bash
-helm install chordlark ./charts/chordlark --namespace chordlark --create-namespace --set image.repository=registry.example.com/chordlark
-```
-
-The image tag defaults to the chart's `appVersion` (`0.1.0`); set `image.tag`, or `image.digest`
-to pin an exact build. The chart generates a password and prints how to read it; open Chordlark
-with a port-forward:
+The chart generates a password and prints how to read it; open Chordlark with a port-forward:
 
 ```bash
 kubectl --namespace chordlark get secret chordlark -o jsonpath='{.data.app-password}' | base64 -d; echo
@@ -45,9 +54,6 @@ is up and serving the web page.
 Put the settings in a file, for example `my-values.yaml`:
 
 ```yaml
-image:
-  repository: registry.example.com/chordlark
-
 ingress:
   enabled: true
   className: nginx
@@ -74,7 +80,7 @@ networkPolicy:
 ```
 
 ```bash
-helm upgrade --install chordlark ./charts/chordlark --namespace chordlark --create-namespace -f my-values.yaml
+helm upgrade --install chordlark oci://ghcr.io/nltimv/charts/chordlark --namespace chordlark --create-namespace -f my-values.yaml
 ```
 
 Use HTTPS: the password and the session cookie should not cross the network in plain text. Things
@@ -178,8 +184,8 @@ Chordlark stores and how it treats uploaded files.
 
 | Key | Default | Description |
 |---|---|---|
-| `image.repository` | `chordlark` | Image to run (build and push it first, see above). |
-| `image.tag` | chart `appVersion` | Image tag. |
+| `image.repository` | `ghcr.io/nltimv/chordlark` | Image to run. |
+| `image.tag` | chart `appVersion` | Image tag; by default the build the chart was released with (`+` written as `_`). |
 | `image.digest` | `""` | `sha256:…` digest; used instead of the tag when set. |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `imagePullSecrets` | `[]` | |

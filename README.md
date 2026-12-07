@@ -66,10 +66,11 @@ devices, put it behind a reverse proxy with HTTPS; see
 
 A Helm chart is in [charts/chordlark](charts/chordlark/README.md): one pod with a volume for the
 library, a generated password, an optional ingress, and a network policy that blocks all outbound
-traffic. Build and push the image to your registry first (there is no public image yet), then:
+traffic. Releases publish it, with the image for x86-64 and arm64, to the GitHub Container
+Registry:
 
 ```bash
-helm install chordlark ./charts/chordlark --namespace chordlark --create-namespace --set image.repository=registry.example.com/chordlark
+helm install chordlark oci://ghcr.io/nltimv/charts/chordlark --namespace chordlark --create-namespace
 ```
 
 ## Command line
@@ -87,6 +88,7 @@ chordpro|txt|json`, `--transpose`, `--capo N|auto`, `--simple`, `--out FILE`.
 
 - [Configuration](docs/configuration.md): every setting.
 - [Accuracy](docs/accuracy.md): what to expect, and what goes wrong.
+- [Releasing](docs/releasing.md): tagging a version publishes the image and the chart.
 - [Privacy and security](docs/privacy-and-security.md): what is stored, network access, running
   it on a server.
 - [YouTube import (experimental)](docs/youtube-import.md).

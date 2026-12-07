@@ -38,4 +38,15 @@ refused --set auth.password=short
 refused --set config.secureCookies=yes
 refused --set ingress.enabled=true --set 'ingress.hosts[0].host=a.example' \
   --set 'ingress.hosts[0].paths[0].path=/chords' --set 'ingress.hosts[0].paths[0].pathType=Prefix'
+# A released chart (version and appVersion 1.2.3+42, see scripts/release_version.sh) deploys the
+# image of its own build, tagged 1.2.3_42, and its labels stay valid label values.
+echo "== released chart"
+"$HELM" package "$CHART" --version 1.2.3+42 --app-version 1.2.3+42 --destination "$out" > /dev/null
+"$HELM" template ci "$out/chordlark-1.2.3+42.tgz" --kube-version "$K8S" > "$out/released.yaml"
+"$KUBECONFORM" -strict -summary -kubernetes-version "$K8S" "$out/released.yaml"
+grep -q 'image: "ghcr.io/nltimv/chordlark:1.2.3_42"' "$out/released.yaml"
+if grep -E '^ *(app.kubernetes.io/version|helm.sh/chart):.*\+' "$out/released.yaml"; then
+  echo "a label value holds '+'" >&2
+  exit 1
+fi
 echo "chart checks passed"

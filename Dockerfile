@@ -61,6 +61,13 @@ ENV PATH=/opt/venv/bin:$PATH \
     STATIC_DIR=/opt/chordlark/static \
     NUMBA_CACHE_DIR=/tmp/numba \
     MPLCONFIGDIR=/tmp/matplotlib
+# The release workflow passes the version from the git tag and its build number (1.2.3+42).
+ARG VERSION=""
+ENV CHORDLARK_VERSION=${VERSION}
+LABEL org.opencontainers.image.title="Chordlark" \
+      org.opencontainers.image.description="Find the chords of a song on your own computer (CPU only)" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}"
 USER chordlark
 VOLUME ["/data"]
 EXPOSE 8080

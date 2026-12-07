@@ -3,10 +3,10 @@
 # one.
 
 image:
-  # There is no public image yet: build it from the repository and push it to a registry your
-  # cluster can pull from (see the chart's README).
-  repository: chordlark
-  # Defaults to the chart's appVersion.
+  # Published for amd64 and arm64 by the release workflow; or build your own (see the README).
+  repository: ghcr.io/nltimv/chordlark
+  # Defaults to the chart's appVersion, the exact build the chart was released with (1.2.3+42
+  # becomes the tag 1.2.3_42: registry tags can't hold "+").
   tag: ""
   # Optional sha256 digest; when set, it is used instead of the tag.
   digest: ""

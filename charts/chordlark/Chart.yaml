@@ -2,7 +2,8 @@ apiVersion: v2
 name: chordlark
 description: Find the beats, bars, chords, key and tempo of a song on your own server (CPU only).
 type: application
-# The chart's own version. Bump it when the chart changes.
+# Released charts get both versions from the git tag and the build number (1.2.3+42, see
+# docs/releasing.md); these are the values for working from the repository.
 version: 0.1.0
 # The Chordlark version the chart deploys by default; kept equal to pyproject.toml's version.
 appVersion: "0.1.0"

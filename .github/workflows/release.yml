@@ -1,0 +1,196 @@
+name: Release
+
+# Pushing a tag such as v1.2.3 publishes, to the GitHub Container Registry:
+#   ghcr.io/<owner>/chordlark:1.2.3_<build>  (and 1.2.3, 1.2, 1, latest)   amd64 + arm64 image
+#   oci://ghcr.io/<owner>/charts/chordlark   version 1.2.3+<build>          Helm chart
+# <build> is this workflow's run number. See docs/releasing.md.
+#
+# Pull requests that change the release files run everything except logging in and pushing.
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/release.yml
+      - scripts/release_version.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  HELM_VERSION: v4.3.2
+  PUSH: ${{ github.event_name == 'push' }}
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      full: ${{ steps.v.outputs.full }}
+      tag: ${{ steps.v.outputs.tag }}
+      image_tags: ${{ steps.v.outputs.image_tags }}
+      image: ${{ steps.v.outputs.image }}
+      charts: ${{ steps.v.outputs.charts }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: v
+        name: Versions from the tag and the run number
+        env:
+          # A pull request has no release tag: it gets a made-up pre-release.
+          REF: ${{ github.event_name == 'push' && github.ref_name || format('v0.0.0-pr.{0}', github.event.number) }}
+          BUILD: ${{ github.run_number }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          scripts/release_version.sh "$REF" "$BUILD" | tee -a "$GITHUB_OUTPUT"
+          owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
+          echo "image=ghcr.io/$owner/chordlark" | tee -a "$GITHUB_OUTPUT"
+          echo "charts=oci://ghcr.io/$owner/charts" | tee -a "$GITHUB_OUTPUT"
+
+  image:
+    name: Image (${{ matrix.platform }})
+    needs: version
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - platform: linux/amd64
+            runner: ubuntu-24.04
+          - platform: linux/arm64
+            runner: ubuntu-24.04-arm
+    env:
+      IMAGE: ${{ needs.version.outputs.image }}
+      FULL: ${{ needs.version.outputs.full }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Free disk space for the image
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        if: env.PUSH == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build (and push by digest)
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: ${{ matrix.platform }}
+          build-args: VERSION=${{ env.FULL }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          # Without pushing, the image is loaded into Docker for the smoke test instead.
+          outputs: ${{ env.PUSH == 'true' && format('type=image,name={0},push-by-digest=true,name-canonical=true,push=true', env.IMAGE) || 'type=docker,name=chordlark:release-test' }}
+          cache-from: type=gha,scope=${{ matrix.platform }}
+      - name: Runs with no network access, and knows its version
+        env:
+          REF: ${{ env.PUSH == 'true' && format('{0}@{1}', env.IMAGE, steps.build.outputs.digest) || 'chordlark:release-test' }}
+        run: |
+          scripts/smoke_image.sh "$REF"
+          got=$(docker run --rm --network none "$REF" chordlark --version)
+          echo "$got"
+          test "$got" = "chordlark $FULL"
+      - name: Keep the digest for the multi-platform image
+        if: env.PUSH == 'true'
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          touch "$RUNNER_TEMP/digests/${DIGEST#sha256:}"
+      - uses: actions/upload-artifact@v4
+        if: env.PUSH == 'true'
+        with:
+          name: digest-${{ matrix.runner }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  publish-image:
+    name: Publish image
+    needs: [version, image]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ${{ needs.version.outputs.image }}
+      TAGS: ${{ needs.version.outputs.image_tags }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digest-*
+          merge-multiple: true
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Tag the amd64 + arm64 image
+        working-directory: ${{ runner.temp }}/digests
+        env:
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -- --annotation "index:org.opencontainers.image.source=$SOURCE"
+          for t in $TAGS; do set -- "$@" --tag "$IMAGE:$t"; done
+          for d in *; do set -- "$@" "$IMAGE@sha256:$d"; done
+          docker buildx imagetools create "$@"
+          for t in $TAGS; do echo "pushed $IMAGE:$t"; done
+          docker buildx imagetools inspect "$IMAGE:${TAGS%% *}"
+
+  chart:
+    name: Chart
+    needs: [version, image, publish-image]
+    # On pull requests publish-image is skipped; the chart is still packaged and checked.
+    if: ${{ !cancelled() && needs.image.result == 'success' && needs.publish-image.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      FULL: ${{ needs.version.outputs.full }}
+      IMAGE: ${{ needs.version.outputs.image }}
+      TAG: ${{ needs.version.outputs.tag }}
+      CHARTS: ${{ needs.version.outputs.charts }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Package
+        run: |
+          # The chart's default image is this owner's (it matters only in forks).
+          sed -i "0,/^  repository: .*/s||  repository: $IMAGE|" charts/chordlark/values.yaml
+          helm lint charts/chordlark --strict
+          mkdir -p dist
+          helm package charts/chordlark --version "$FULL" --app-version "$FULL" --destination dist
+          helm show chart "dist/chordlark-$FULL.tgz"
+      - name: The chart deploys this build's image
+        run: |
+          helm template release "dist/chordlark-$FULL.tgz" > rendered.yaml
+          grep -n 'image: ' rendered.yaml
+          grep -q "image: \"$IMAGE:$TAG\"" rendered.yaml
+      - name: Push
+        if: env.PUSH == 'true'
+        env:
+          ACTOR: ${{ github.actor }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | helm registry login ghcr.io --username "$ACTOR" --password-stdin
+          helm push "dist/chordlark-$FULL.tgz" "$CHARTS"
+          echo "Install with: helm install chordlark $CHARTS/chordlark --version $FULL"
