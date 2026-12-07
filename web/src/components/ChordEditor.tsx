@@ -146,6 +146,11 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
               </button>
             ))}
           </div>
+          {display.simple && (
+            <p className="mt-2 text-xs text-stone-500" data-testid="bass-hidden">
+              Simple chords is on, so bass notes are kept but not shown.
+            </p>
+          )}
         </div>
       )}
 

@@ -19,10 +19,10 @@ them quick: click a chord to see what else it might be, pick the right one, save
 - **Key changes**: where a song changes key, the grid and the timeline say so, and chords are
   named in the key they are in (B♭, not A♯, after a step up from A).
 - **Transpose**, **capo** (with a suggestion for open shapes, such as "Capo 2: play G, C, D, Em"),
-  and **simple chords** (on by default: G7 shows as G, Am7 as Am; a bass note that fits stays,
-  so Am7/G shows as Am/G).
+  and **simple chords** (on by default: G7 shows as G, Am7 as Am, D/F♯ as D).
 - **Slash chords**: where the bass clearly plays another note than the root, the chord is written
-  with it (D/F♯, Am/G). Found conservatively; see [docs/accuracy.md](docs/accuracy.md).
+  with it (D/F♯, Am/G), shown with simple chords off. Found conservatively; see
+  [docs/accuracy.md](docs/accuracy.md).
 - **Fix chords**: the model's alternatives first, or any root, chord type and bass note; change a
   whole chord or from a beat on; remove a change; move the bar lines by a beat. Undo, save, and
   "Back to detected" at any time.

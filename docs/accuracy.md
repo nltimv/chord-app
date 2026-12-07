@@ -54,7 +54,8 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
   The model's second guess is often the right one; it is listed first when you click a chord.
 - **Extended chords** (7ths, 6ths, sus) are often reported as the plain chord, or the other way
   round.
-- **Slash chords** are found conservatively: it is better to show G than a wrong G/B. Missed
+- **Slash chords** are only shown with **Simple chords** off. They are found conservatively: it
+  is better to show G than a wrong G/B. Missed
   most often: a bass that changes within the bar (C – C/E in two beats), songs without a bass
   instrument (where the guitar's lowest note is the bass), and bass notes that the chord model
   hides by naming a different chord (G/D heard as D). A pedal note that is not in the chord (G
@@ -79,7 +80,8 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
   opens.
 - **Maybe it's…** lists the model's next guesses with their probabilities.
 - Or choose a **root**, a **type** and a **bass note** (/B makes G into G/B; **Root** removes it).
-  Changing the root or the type keeps the bass note. **From** (a time) changes the chord only
+  Changing the root or the type keeps the bass note. With **Simple chords** on, a bass note is
+  kept but not shown. **From** (a time) changes the chord only
   from the beat you clicked, splitting it in two.
 - **Remove change** joins the chord to the one before it.
 - **Save** stores your version; **Back to detected** throws it away. Exports and prints use the

@@ -177,15 +177,10 @@ export function transposeLabel(label: string, semitones: number): string {
   return toLabel(transposeChord(parse(label), semitones));
 }
 
-// Bass notes a simple chord keeps: its third and fifth, and a seventh (C/B♭, Am/G).
-const SIMPLE_BASS_EXTRA = [10, 11];
-
-/** Major or minor, keeping a bass note that fits the simple chord (D/F♯, Am/G). */
+/** Major or minor, without a bass note (D/F♯ → D, Am7/G → Am). */
 export function simplifyChord(c: Chord): Chord {
   if (c.special) return c;
-  const quality = SIMPLE_QUALITY[c.quality!];
-  const keep = c.bass !== null && (CHORD_TONES[quality].includes(c.bass) || SIMPLE_BASS_EXTRA.includes(c.bass));
-  return { root: c.root, quality, bass: keep ? c.bass : null, special: null };
+  return { root: c.root, quality: SIMPLE_QUALITY[c.quality!], bass: null, special: null };
 }
 
 export function simplifyLabel(label: string): string {
