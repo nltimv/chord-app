@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { makeNamer, soundingKeys } from "../lib/display";
+import { makeNamer } from "../lib/display";
 import type { Instrument, SongPrefs, View } from "../lib/prefs";
 import { displayLabel, suggestCapo } from "../lib/theory";
 import type { ChordSheet } from "../lib/types";
@@ -15,8 +15,6 @@ export default function Controls({ sheet, prefs, setPrefs, onMoveBars }: {
 }) {
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const fretted = prefs.instrument !== "piano";
-  const original = soundingKeys(sheet, 0);
-  const now = soundingKeys(sheet, prefs.transpose);
 
   const suggest = () => {
     // Suggest from the chords as they sound after transposing (and simplifying, if on).
@@ -37,15 +35,8 @@ export default function Controls({ sheet, prefs, setPrefs, onMoveBars }: {
 
   return (
     <div className="no-print card flex flex-wrap items-center gap-x-6 gap-y-3 p-3" data-testid="controls">
-      <div className="flex items-center gap-2">
-        <Stepper label="Transpose" value={prefs.transpose} min={-6} max={6} format={signed}
-          onChange={(v) => { setPrefs({ transpose: v }); setSuggestion(null); }} />
-        {now && (
-          <span className="text-xs text-stone-500" data-testid="key">
-            Key {now}{prefs.transpose !== 0 && original ? ` (was ${original})` : ""}
-          </span>
-        )}
-      </div>
+      <Stepper label="Transpose" value={prefs.transpose} min={-6} max={6} format={signed}
+        onChange={(v) => { setPrefs({ transpose: v }); setSuggestion(null); }} />
       {fretted && (
         <div className="flex flex-wrap items-center gap-2">
           <Stepper label="Capo" value={prefs.capo} min={0} max={9}
