@@ -1,0 +1,196 @@
+// The bar grid: one cell per beat, bars numbered, the current beat lit. It follows playback and
+// stops following when the person scrolls; "Back to now" turns following on again.
+import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useClock, type Clock } from "../lib/clock";
+import type { KeyChange, Namer } from "../lib/display";
+import { fitChord, measureChord } from "../lib/fit";
+import { chordIndexAt, gridBars, lastAtOrBefore, type Bar } from "../lib/sheet";
+import type { ChordSheet } from "../lib/types";
+
+interface Cell {
+  beat: number;
+  chord: number; // index into sheet.chords, -1 for none
+  name: string | null; // shown where the chord changes and at the start of each bar
+  span: number; // beats the name may use (to the next change in this bar)
+  unsure: boolean;
+}
+
+interface Props {
+  sheet: ChordSheet;
+  namer: Namer;
+  changes: KeyChange[];
+  clock: Clock;
+  lowConfidence: number;
+  selected: number | null;
+  onPick: (t: number) => void;
+  following: boolean;
+  stickyRef: RefObject<HTMLElement | null>;
+}
+
+export default function BarGrid({ sheet, namer, changes, clock, lowConfidence, selected, onPick, following, stickyRef }: Props) {
+  const container = useRef<HTMLDivElement>(null);
+  const { bars, metered } = useMemo(() => gridBars(sheet), [sheet]);
+  const cells = useMemo(() => {
+    const out: Cell[][] = [];
+    let prev = -2;
+    for (const b of bars) {
+      const row: Cell[] = [];
+      for (let i = b.start; i < b.end; i++) {
+        const ci = chordIndexAt(sheet.chords, sheet.beats[i]);
+        const label = ci >= 0 ? sheet.chords[ci].label : "N";
+        const show = i === b.start || ci !== prev;
+        row.push({
+          beat: i, chord: ci, name: show ? namer(label, sheet.beats[i]) : null, span: 1,
+          unsure: ci >= 0 && sheet.chords[ci].confidence < lowConfidence,
+        });
+        prev = ci;
+      }
+      for (let k = row.length - 1, run = 0; k >= 0; k--) {
+        run++;
+        if (row[k].name !== null) {
+          row[k].span = run;
+          run = 0;
+        }
+      }
+      out.push(row);
+    }
+    return out;
+  }, [bars, sheet, namer, lowConfidence]);
+
+  // The new key above the bar it changes in.
+  const barKeys = useMemo(() => {
+    const out = new Map<number, string>();
+    for (const ch of changes) {
+      const k = bars.findIndex((b) => sheet.beats[b.start] - 1e-3 <= ch.t
+        && (b.end >= sheet.beats.length || ch.t < sheet.beats[b.end] - 1e-3));
+      if (k >= 0) out.set(k, ch.name);
+    }
+    return out;
+  }, [changes, bars, sheet.beats]);
+
+  const beatBar = useMemo(() => {
+    const m = new Int32Array(sheet.beats.length).fill(-1);
+    bars.forEach((b, k) => { for (let i = b.start; i < b.end; i++) m[i] = k; });
+    return m;
+  }, [bars, sheet.beats.length]);
+
+  // Every bar is equally wide: measure one, so chord names can be fitted to their cells.
+  const [barWidth, setBarWidth] = useState(0);
+  const [maxSize, setMaxSize] = useState(18);
+  useEffect(() => {
+    const first = container.current?.querySelector<HTMLElement>("[data-cells]");
+    if (!first) return;
+    const measure = () => {
+      setBarWidth(first.clientWidth);
+      setMaxSize(window.matchMedia("(min-width: 640px)").matches ? 20 : 18);
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(first);
+    return () => ro.disconnect();
+  }, [bars.length]);
+
+  const activeBeat = useClock(clock, (c) => lastAtOrBefore(sheet.beats, c.time + 0.02));
+  const activeBar = activeBeat >= 0 ? beatBar[activeBeat] : -1;
+
+  // Keep the current bar in view while following.
+  useEffect(() => {
+    if (!following || activeBar < 0) return;
+    const el = container.current?.querySelector<HTMLElement>(`[data-bar="${activeBar}"]`);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const topLimit = (stickyRef.current?.getBoundingClientRect().bottom ?? 0) + 8;
+    if (r.top < topLimit || r.bottom > window.innerHeight - 96) {
+      window.scrollBy({ top: r.top - topLimit - 8, behavior: "smooth" });
+    }
+  }, [activeBar, following, stickyRef]);
+
+  const edgeBefore = sheet.beats.length
+    ? sheet.chords.filter((c) => c.end <= sheet.beats[0] + 1e-3 && c.label !== "N") : [];
+
+  return (
+    <div ref={container}>
+      {!metered && (
+        <p className="mb-2 text-sm text-stone-500">
+          The beat was found, but not where bars start, so beats are shown in groups of four.
+        </p>
+      )}
+      {edgeBefore.length > 0 && (
+        <p className="mb-2 text-sm text-stone-500">
+          Before the first beat: <span className="chord-font font-semibold">{edgeBefore.map((c) => namer(c.label, c.start)).join(" ")}</span>
+        </p>
+      )}
+      <div className="grid grid-cols-2 gap-x-1.5 gap-y-3 sm:grid-cols-4" data-testid="bar-grid">
+        {bars.map((b, k) => (
+          <BarView key={k} index={k} bar={b} cells={cells[k]} metered={metered} width={barWidth} maxSize={maxSize} newKey={barKeys.get(k)}
+            activeBeat={k === activeBar ? activeBeat : -1} selected={selected} onPick={onPick} beats={sheet.beats} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Space a chord name leaves free in its cells: its left offset, the cell border and a little room
+// on the right.
+const NAME_INSET = 12;
+const MIN_SIZE = 10;
+
+const BarView = memo(function BarView({ index, bar, cells, metered, width, maxSize, newKey, activeBeat, selected, onPick, beats }: {
+  index: number; bar: Bar; cells: Cell[]; metered: boolean; width: number; maxSize: number; newKey?: string; activeBeat: number;
+  selected: number | null; onPick: (t: number) => void; beats: number[];
+}) {
+  const active = activeBeat >= 0;
+  const cellWidth = width / Math.max(1, cells.length);
+  return (
+    <div data-bar={index} className="scroll-target print-avoid-break min-w-0">
+      <div className="flex h-4 items-center gap-1.5 whitespace-nowrap pl-1 text-[10px] leading-4 text-stone-400 tabular-nums">
+        {metered ? (bar.number === 0 ? "pickup" : bar.number) : ""}
+        {newKey && (
+          <span className="key-change rounded bg-glow-200/70 px-1 font-semibold text-stone-700 dark:bg-amber-900/50 dark:text-amber-100"
+            data-testid="key-change">Key change: {newKey}</span>
+        )}
+      </div>
+      <div data-cells className={`print-plain grid overflow-hidden rounded-lg border ${active
+        ? "border-lark-400 bg-lark-50/70 dark:border-lark-700 dark:bg-lark-950/40"
+        : "border-stone-200 bg-white dark:border-stone-800 dark:bg-stone-900"}`}
+        style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
+        {cells.map((c, i) => {
+          const isNow = c.beat === activeBeat;
+          const isSel = selected !== null && c.chord === selected;
+          return (
+            <button key={c.beat} data-space-plays data-beat={c.beat} data-now={isNow || undefined} onClick={() => onPick(beats[c.beat])}
+              aria-label={`${metered ? `Bar ${bar.number || "pickup"}, beat ${i + 1}` : `Beat ${c.beat + 1}`}${c.name ? `: ${c.name}` : ""}`}
+              className={`relative h-14 min-w-0 text-left transition-colors ${i > 0 ? "border-l border-stone-100 dark:border-stone-800/70" : ""} ${isSel
+                ? "bg-glow-200/50 dark:bg-amber-900/40"
+                : isNow ? "bg-lark-100 dark:bg-lark-900/60" : "hover:bg-stone-100 dark:hover:bg-stone-800"}`}>
+              {c.name !== null && <CellName name={c.name} span={c.span} unsure={c.unsure}
+                room={cellWidth ? c.span * cellWidth - NAME_INSET : 0} maxSize={maxSize} />}
+              <span className={`absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full ${isNow
+                ? "bg-glow-500" : "bg-stone-300 dark:bg-stone-700"}`} aria-hidden="true" />
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+});
+
+/** A chord name over the cells it lasts for (to the next change in the bar), fitted to them. */
+function CellName({ name, span, unsure, room, maxSize }: {
+  name: string; span: number; unsure: boolean; room: number; maxSize: number;
+}) {
+  const style = { width: `calc(${span * 100}% - 0.375rem)` };
+  const cls = `chord-font pointer-events-none absolute left-1.5 top-1.5 z-10 pr-1 font-semibold ${unsure ? "unsure" : ""}`;
+  if (!room) {
+    // Not measured yet (first paint): the plain look, cut short if needed.
+    return <span className={`${cls} truncate text-lg leading-6 sm:text-xl`} style={style}>{name}</span>;
+  }
+  const fit = fitChord(name, room, maxSize, MIN_SIZE, measureChord);
+  const n = fit.lines.length;
+  return (
+    <span className={cls} data-lines={n > 1 ? n : undefined}
+      style={{ ...style, fontSize: fit.size, lineHeight: n === 3 ? 1.05 : n === 2 ? 1.1 : "1.5rem" }}>
+      {fit.lines.map((line, i) => <span key={i} className="block truncate">{line}</span>)}
+    </span>
+  );
+}

@@ -1,0 +1,52 @@
+Chordlark is starting. It runs as one pod; check it with:
+
+  kubectl --namespace {{ .Release.Namespace }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+
+{{- if .Values.ingress.enabled }}
+
+Open it at:
+{{- range $host := .Values.ingress.hosts }}
+  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}/
+{{- end }}
+{{- if not .Values.ingress.tls }}
+
+Warning: the ingress has no TLS, so the password travels unencrypted. Add ingress.tls.
+{{- end }}
+{{- else }}
+
+Open it from this computer with a port-forward:
+
+  kubectl --namespace {{ .Release.Namespace }} port-forward service/{{ include "chordlark.fullname" . }} 8080:{{ .Values.service.port }}
+
+then go to http://localhost:8080
+{{- end }}
+{{- if eq .Values.auth.mode "password" }}
+{{- if .Values.auth.existingSecret }}
+
+Log in with the password in Secret {{ .Values.auth.existingSecret }}, key {{ .Values.auth.existingSecretKey }}.
+{{- else if not .Values.auth.password }}
+
+Log in with the generated password:
+
+  kubectl --namespace {{ .Release.Namespace }} get secret {{ include "chordlark.fullname" . }} -o jsonpath='{.data.app-password}' | base64 -d; echo
+{{- else }}
+
+Log in with the password from auth.password.
+{{- end }}
+{{- else }}
+
+There is no login: the proxy in front of Chordlark must ask for one.
+{{- end }}
+{{- if not .Values.persistence.enabled }}
+
+Warning: persistence is off, so songs and chords are lost whenever the pod is replaced.
+{{- else if .Values.persistence.retainOnUninstall }}
+
+The library's volume is kept if you uninstall the release; delete the PersistentVolumeClaim
+yourself to remove it.
+{{- end }}
+{{- if .Values.config.experimentalYoutubeImport }}
+
+YouTube import (experimental) is on: the pod connects to YouTube when you import. Only import
+videos you have the right to download.
+{{- end }}

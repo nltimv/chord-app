@@ -1,0 +1,29 @@
+# Run Chordlark: put APP_PASSWORD=... in a .env file next to this file, then `docker compose up`.
+# Open http://localhost:8080. Songs and chords are kept in the chordlark-data volume.
+services:
+  chordlark:
+    build: .
+    image: chordlark:local
+    ports:
+      # Only reachable from this computer. To reach it from other devices, put a reverse proxy
+      # with HTTPS in front (see docs/privacy-and-security.md), or change this to "8080:8080".
+      - "127.0.0.1:8080:8080"
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD (at least 8 characters) in a .env file next to compose.yaml}
+      # Analyses that run at the same time (each uses a few CPU cores and ~1 GB of memory).
+      MAX_CONCURRENT_ANALYSES: ${MAX_CONCURRENT_ANALYSES:-1}
+      # Experimental, off by default: import songs from YouTube with yt-dlp. This makes the
+      # container connect to YouTube. Only import what you have the right to use.
+      EXPERIMENTAL_YOUTUBE_IMPORT: ${EXPERIMENTAL_YOUTUBE_IMPORT:-false}
+    volumes:
+      - chordlark-data:/data
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  chordlark-data:

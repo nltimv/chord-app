@@ -1,0 +1,32 @@
+auth:
+  existingSecret: my-chordlark-password
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: 210m
+  hosts:
+    - host: chords.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls:
+    - secretName: chords-tls
+      hosts:
+        - chords.example.com
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+config:
+  experimentalYoutubeImport: true
+  analysisThreads: 4
+resources:
+  requests:
+    cpu: "2"
+    memory: 2Gi
+  limits:
+    cpu: "4"
+    memory: 4Gi

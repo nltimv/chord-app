@@ -1,0 +1,149 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "chordlark.fullname" . }}
+  labels:
+    {{- include "chordlark.labels" . | nindent 4 }}
+spec:
+  # One pod only: the library is a SQLite database on a ReadWriteOnce volume, and analyses run
+  # inside the pod. Recreate stops the old pod before the new one starts.
+  replicas: 1
+  strategy:
+    type: Recreate
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "chordlark.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "chordlark.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- $passwordInValues := and (eq .Values.auth.mode "password") .Values.auth.password }}
+      {{- if or $passwordInValues .Values.podAnnotations }}
+      annotations:
+        {{- if $passwordInValues }}
+        # Restart the pod when the password in the values changes.
+        checksum/password: {{ .Values.auth.password | sha256sum }}
+        {{- end }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "chordlark.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: chordlark
+          image: {{ include "chordlark.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: HOST
+              value: "0.0.0.0"
+            - name: PORT
+              value: "8080"
+            - name: DATA_DIR
+              value: /data
+            - name: AUTH
+              value: {{ .Values.auth.mode | quote }}
+            {{- if eq .Values.auth.mode "password" }}
+            - name: APP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "chordlark.secretName" . }}
+                  key: {{ include "chordlark.secretKey" . }}
+            {{- end }}
+            - name: I_HAVE_A_PROXY
+              value: {{ .Values.auth.behindLoginProxy | quote }}
+            - name: FORWARDED_ALLOW_IPS
+              value: {{ include "chordlark.forwardedAllowIps" . | quote }}
+            - name: SECURE_COOKIES
+              value: {{ .Values.config.secureCookies | quote }}
+            - name: MAX_UPLOAD_MB
+              value: {{ .Values.config.maxUploadMb | quote }}
+            - name: MAX_SONG_MINUTES
+              value: {{ .Values.config.maxSongMinutes | quote }}
+            - name: KEEP_VIDEO
+              value: {{ .Values.config.keepVideo | quote }}
+            - name: MAX_CONCURRENT_ANALYSES
+              value: {{ .Values.config.maxConcurrentAnalyses | quote }}
+            - name: ANALYSIS_TIMEOUT_S
+              value: {{ .Values.config.analysisTimeoutSeconds | quote }}
+            - name: ANALYSIS_THREADS
+              {{- if .Values.config.analysisThreads }}
+              value: {{ .Values.config.analysisThreads | quote }}
+              {{- else }}
+              valueFrom:
+                resourceFieldRef:
+                  containerName: chordlark
+                  resource: limits.cpu
+                  divisor: "1"
+              {{- end }}
+            - name: EXPERIMENTAL_YOUTUBE_IMPORT
+              value: {{ .Values.config.experimentalYoutubeImport | quote }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.startupProbe }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          {{- if .Values.persistence.enabled }}
+          persistentVolumeClaim:
+            claimName: {{ default (include "chordlark.fullname" .) .Values.persistence.existingClaim }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            {{- with .Values.tmp.sizeLimit }}
+            sizeLimit: {{ . }}
+            {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

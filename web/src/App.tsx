@@ -1,0 +1,71 @@
+import { useCallback, useEffect, useState } from "react";
+import Library from "./components/Library";
+import Login from "./components/Login";
+import SongPage from "./components/SongPage";
+import { Logo } from "./components/ui";
+import { api, setUnauthorizedHandler } from "./lib/api";
+import type { SessionInfo } from "./lib/types";
+import { Link, navigate, usePath } from "./router";
+
+export default function App() {
+  const [session, setSession] = useState<SessionInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const path = usePath();
+
+  const load = useCallback(() => {
+    api.session().then(setSession).catch((e) => setError(e.message));
+  }, []);
+
+  useEffect(() => {
+    load();
+    setUnauthorizedHandler(() => setSession((s) => (s ? { ...s, authenticated: false } : s)));
+  }, [load]);
+
+  if (error)
+    return (
+      <Centered>
+        <p className="text-stone-600 dark:text-stone-300">{error}</p>
+        <button className="btn-outline mt-4" onClick={() => { setError(null); load(); }}>
+          Try again
+        </button>
+      </Centered>
+    );
+  if (!session) return <Centered><Logo /></Centered>;
+  if (!session.authenticated) return <Login onLogin={setSession} />;
+
+  const songMatch = /^\/songs\/([^/]+)\/?$/.exec(path);
+  return (
+    <div className="min-h-dvh">
+      <header className="no-print border-b border-stone-200 bg-white/80 backdrop-blur dark:border-stone-800 dark:bg-stone-950/80">
+        <div className="mx-auto flex max-w-6xl items-center justify-between px-4 py-2.5">
+          <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
+            <Logo />
+          </Link>
+          {session.auth === "password" && (
+            <button
+              className="btn-quiet"
+              onClick={async () => {
+                await api.logout().catch(() => undefined);
+                navigate("/", true);
+                setSession({ ...session, authenticated: false });
+              }}
+            >
+              Log out
+            </button>
+          )}
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 pb-16 print:max-w-none print:px-0">
+        {songMatch ? (
+          <SongPage key={songMatch[1]} songId={decodeURIComponent(songMatch[1])} config={session.config!} />
+        ) : (
+          <Library config={session.config!} />
+        )}
+      </main>
+    </div>
+  );
+}
+
+function Centered({ children }: { children: React.ReactNode }) {
+  return <div className="flex min-h-dvh flex-col items-center justify-center p-6 text-center">{children}</div>;
+}

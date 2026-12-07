@@ -1,0 +1,175 @@
+# Chordlark keeps its library in SQLite and analyses songs inside the same pod, so it always runs as
+# exactly one pod (there is no replicaCount), and upgrades stop the old pod before starting the new
+# one.
+
+image:
+  # Published for amd64 and arm64 by the release workflow; or build your own (see the README).
+  repository: ghcr.io/nltimv/chordlark
+  # Defaults to the chart's appVersion, the exact build the chart was released with (1.2.3+42
+  # becomes the tag 1.2.3_42: registry tags can't hold "+").
+  tag: ""
+  # Optional sha256 digest; when set, it is used instead of the tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+auth:
+  # "password": everyone logs in with one password.
+  # "none": no login at all. Only allowed with behindLoginProxy: true, for a proxy in front
+  # (such as oauth2-proxy) that asks for a login itself.
+  mode: password
+  # The password, at least 8 characters. Leave empty to use existingSecret, or to let the chart
+  # generate one; a generated password is kept across upgrades (the install notes say how to read
+  # it). Changing the password logs everyone out.
+  password: ""
+  # Use the password from this existing Secret instead.
+  existingSecret: ""
+  existingSecretKey: app-password
+  behindLoginProxy: false
+
+config:
+  # Largest upload in MB. With an ingress, allow request bodies at least this big there too.
+  maxUploadMb: 200
+  maxSongMinutes: 10
+  # Keep the video of video files (otherwise only the sound is kept).
+  keepVideo: true
+  # Songs analysed at the same time; each needs about 0.6 GB of memory.
+  maxConcurrentAnalyses: 1
+  # Threads per analysis. Empty: the container's CPU limit (rounded up), or the node's CPU count
+  # when there is no limit.
+  analysisThreads: null
+  analysisTimeoutSeconds: 1800
+  # auto | true | false: mark the session cookie Secure (auto: when the request came over HTTPS).
+  secureCookies: auto
+  # Proxies whose X-Forwarded-* headers are trusted, so Chordlark sees the real client address
+  # (for the login rate limit) and whether the request came over HTTPS. Empty: "*" when the
+  # ingress is enabled (only the ingress controller should reach the pod; see networkPolicy),
+  # otherwise "127.0.0.1".
+  forwardedAllowIps: ""
+  # Experimental: "Import from YouTube" with yt-dlp. The pod then connects to YouTube when you
+  # import (allow it in networkPolicy.youtubeEgress if you use the network policy). Only import
+  # what you have the right to download.
+  experimentalYoutubeImport: false
+
+# More environment variables for the container (see docs/configuration.md).
+extraEnv: []
+#  - name: SONGS_PER_WORKER
+#    value: "50"
+
+persistence:
+  # The library: database and song files. Without persistence it lives in an emptyDir and is lost
+  # when the pod is replaced.
+  enabled: true
+  existingClaim: ""
+  # Empty: the cluster's default storage class. "-": no storage class.
+  storageClass: ""
+  accessModes:
+    - ReadWriteOnce
+  size: 20Gi
+  annotations: {}
+  # Keep the volume (and so the library) when the release is uninstalled.
+  retainOnUninstall: true
+
+service:
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+    # ingress-nginx: allow uploads up to config.maxUploadMb.
+    # nginx.ingress.kubernetes.io/proxy-body-size: 210m
+    # cert-manager:
+    # cert-manager.io/cluster-issuer: letsencrypt
+  hosts:
+    - host: chordlark.example.com
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+  #  - secretName: chordlark-tls
+  #    hosts:
+  #      - chordlark.example.com
+
+networkPolicy:
+  # Restrict who can reach the pod, and stop it from making any outbound connection (Chordlark
+  # needs none, unless YouTube import is on).
+  enabled: false
+  # Sources allowed to connect (NetworkPolicy "from" entries), for example your ingress
+  # controller. Empty: any pod in the cluster. The chart's own test pod is always allowed.
+  ingressFrom: []
+  #  - namespaceSelector:
+  #      matchLabels:
+  #        kubernetes.io/metadata.name: ingress-nginx
+  # With experimentalYoutubeImport, allow DNS and outbound HTTPS. Narrow it with youtubeEgressTo.
+  youtubeEgress: true
+  # Destinations for that HTTPS traffic (NetworkPolicy "to" entries). Empty: anywhere.
+  youtubeEgressTo: []
+  # More egress rules, added as they are.
+  extraEgress: []
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1Gi
+  limits:
+    # Decoding and analysis peak at about 1 GB per analysis; ffmpeg may need more for long videos.
+    memory: 4Gi
+
+# The pod's /tmp (an emptyDir, since the root filesystem is read-only).
+tmp:
+  sizeLimit: 1Gi
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  fsGroupChangePolicy: OnRootMismatch
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 2
+  failureThreshold: 60
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 10
+  timeoutSeconds: 5
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: http
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 4
+
+terminationGracePeriodSeconds: 30
+podAnnotations: {}
+podLabels: {}
+priorityClassName: ""
+nodeSelector: {}
+tolerations: []
+affinity: {}

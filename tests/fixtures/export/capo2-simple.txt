@@ -1,0 +1,6 @@
+Test Song
+Key: A · 96 BPM · 4/4 · Capo 2 (chords shown as you play them) · simple chords
+Chords detected automatically by Chordlark. Some may be wrong.
+
+pickup  | N.C.  |
+     1  | G     .     .     .     | Em    .     C     .     | D     .     .     .     |
