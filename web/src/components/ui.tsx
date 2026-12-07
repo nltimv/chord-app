@@ -88,19 +88,24 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
-/** A sheet that slides up from the bottom (phones) or sits in a dialog (larger screens). */
-export function BottomSheet({ open, onClose, title, children }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
+/** A sheet that slides up from the bottom (phones) or sits in a dialog (larger screens).
+ * `keepKeys`: the page's keyboard shortcuts keep working while it is open. */
+export function BottomSheet({ open, onClose, title, children, keepKeys = false }: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; keepKeys?: boolean;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !e.defaultPrevented && onClose();
     window.addEventListener("keydown", onKey);
-    ref.current?.focus();
+    // Unless something inside already took the focus (such as a text box).
+    if (!ref.current?.contains(document.activeElement)) ref.current?.focus();
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
   if (!open) return null;
   return (
-    <div className="no-print fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}>
+    <div className="no-print fixed inset-0 z-40 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-label={title}
+      data-keep-keys={keepKeys || undefined}>
       <div className="absolute inset-0 bg-stone-950/40" onClick={onClose} />
       <div ref={ref} tabIndex={-1} className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl outline-none sm:max-w-lg sm:rounded-2xl dark:bg-stone-900">
         <div className="mb-3 flex items-center justify-between">

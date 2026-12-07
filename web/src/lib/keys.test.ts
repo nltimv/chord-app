@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
-  addKeyChange, keyRegions, moveKeyChange, regionAt, removeKeyChange, setRegionKey, stepBeats,
+  addKeyChange, keyRegions, moveKeyChange, regionAt, removeKeyChange, setRegionKey,
 } from "./keys";
+import { stepBeats } from "./sheet";
 import type { ChordSheet } from "./types";
 
 const base: ChordSheet = {

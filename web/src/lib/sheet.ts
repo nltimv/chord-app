@@ -1,4 +1,5 @@
 // Bars, lookups and edits on a chord sheet. The bar rule matches compute_bars in sheet.py.
+import { formatTime } from "./format";
 import type { ChordSegment, ChordSheet } from "./types";
 
 export const TIME_TOLERANCE = 1e-3;
@@ -78,6 +79,31 @@ export function gridBars(sheet: ChordSheet): { bars: Bar[]; metered: boolean } {
   return { bars: out, metered: false };
 }
 
+/** The time `steps` beats from t (a whole beat back first when t is between beats), or null past
+ * either end. Without beats, a step is a second. */
+export function stepBeats(beats: number[], t: number, steps: number, end: number): number | null {
+  if (!beats.length) {
+    const to = t + steps;
+    return to < 0 || to > end ? null : to;
+  }
+  const i = lastAtOrBefore(beats, t + TIME_TOLERANCE); // the beat at or before t
+  const on = i >= 0 && t - beats[i] <= TIME_TOLERANCE;
+  const j = steps > 0 || on ? i + steps : i + 1 + steps;
+  return j >= 0 && j < beats.length ? beats[j] : null;
+}
+
+/** Where in the song time t is, as a person counts it: "bar 17", "bar 3, beat 2" or "1:05". */
+export function placeOf(sheet: ChordSheet, t: number): string {
+  const { bars, metered } = gridBars(sheet);
+  const beat = lastAtOrBefore(sheet.beats, t + TIME_TOLERANCE);
+  if (beat < 0 || !bars.length || Math.abs(sheet.beats[beat] - t) > TIME_TOLERANCE) return formatTime(t);
+  if (!metered) return `beat ${beat + 1}`;
+  const k = Math.max(0, lastAtOrBefore(bars.map((b) => sheet.beats[b.start]), t + TIME_TOLERANCE));
+  const bar = bars[k].number === 0 ? "the pickup" : `bar ${bars[k].number}`;
+  const inBar = beat - bars[k].start + 1;
+  return inBar === 1 ? bar : `${bar}, beat ${inBar}`;
+}
+
 // ---------------------------------------------------------------------------------------------
 // Edits. Each returns a new sheet; repeated neighbours are merged.
 
@@ -140,6 +166,29 @@ export function splitAt(sheet: ChordSheet, t: number, label: string): ChordSheet
   s.chords.splice(i, 1, first, second);
   s.chords = mergeRepeats(s.chords);
   return s;
+}
+
+/** Move the change into chord i to time t: the chord before it now ends there, and chord i keeps
+ * its end. Neither chord may disappear, and the first chord starts the song. */
+export function moveChordStart(sheet: ChordSheet, i: number, t: number): ChordSheet {
+  if (i <= 0 || i >= sheet.chords.length) return sheet;
+  const at = round3(t);
+  const prev = sheet.chords[i - 1];
+  const c = sheet.chords[i];
+  if (Math.abs(at - c.start) <= TIME_TOLERANCE) return sheet;
+  if (at - prev.start <= TIME_TOLERANCE || c.end - at <= TIME_TOLERANCE) return sheet;
+  const s = clone(sheet);
+  s.chords[i - 1].end = at;
+  s.chords[i].start = at;
+  return s;
+}
+
+/** Start chord i `steps` beats earlier (negative) or later; seconds when there is no beat. */
+export function nudgeChord(sheet: ChordSheet, i: number, steps: number): ChordSheet {
+  const c = sheet.chords[i];
+  if (!c) return sheet;
+  const to = stepBeats(sheet.beats, c.start, steps, sheet.duration_s);
+  return to === null ? sheet : moveChordStart(sheet, i, to);
 }
 
 /** Move bar lines by whole beats, wrapping within one bar. */

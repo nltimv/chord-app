@@ -1,32 +1,66 @@
-// Fix a chord: pick one of the model's alternatives, or choose a root and a type.
-import { useState } from "react";
+// Fix a chord from the chosen beat on: type its name, pick one of the model's alternatives, or
+// choose a root and a type. Also moves where the chord starts.
+import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { keyAt, type Namer } from "../lib/display";
 import { formatTime } from "../lib/format";
-import { TIME_TOLERANCE } from "../lib/sheet";
-import { formatNote, makeLabel, parse, parseNote, QUALITY_NAMES, type DisplayOptions, type Quality } from "../lib/theory";
+import { nudgeChord, placeOf } from "../lib/sheet";
+import {
+  formatNote, makeLabel, parse, parseChordName, parseNote, QUALITY_NAMES, type DisplayOptions, type Quality,
+} from "../lib/theory";
 import type { ChordSheet } from "../lib/types";
-import { Segmented } from "./ui";
 
 export interface Selection {
   chord: number;
-  t: number; // the beat that was clicked
+  t: number; // the chosen beat: changes apply from here to the end of the chord
 }
 
-export default function ChordEditor({ sheet, selection, namer, display, onSet, onRemoveChange, onNewKey, onClose }: {
+/** Text to start the chord box with (from the keyboard), and whether to select it. */
+export interface Entry {
+  text: string;
+  select: boolean;
+  n: number; // a new number for each request
+}
+
+const TYPES_KNOWN = "major, m, 7, maj7, m7, sus2, sus4, 6, m6, dim, aug, dim7, m7♭5 and m(maj7)";
+
+export default function ChordEditor({ sheet, selection, namer, display, entry, onSet, onType, onMove,
+  onRemoveChange, onNewKey, onClose }: {
   sheet: ChordSheet;
   selection: Selection;
   namer: Namer;
   display: DisplayOptions;
-  onSet: (label: string, fromBeat: boolean) => void;
+  entry: Entry | null;
+  onSet: (label: string) => void;
+  onType: (label: string | null) => void; // a typed chord (null: left as shown), then the next chord
+  onMove: (steps: number) => void; // start the chord this many beats later (earlier if negative)
   onRemoveChange: () => void;
   onNewKey: (() => void) | null; // null where a new key can't start (such as where one already does)
   onClose: () => void;
 }) {
   const chord = sheet.chords[selection.chord];
-  const canSplit = !!chord && selection.t - chord.start > TIME_TOLERANCE && chord.end - selection.t > TIME_TOLERANCE;
-  const [scope, setScope] = useState<"whole" | "beat">("whole");
+  const [text, setText] = useState(entry?.text ?? "");
+  // The chord's own name, when the box starts with it: Enter on it as it is changes nothing
+  // (with simple chords on, the name leaves out extras the chord keeps).
+  const [shown, setShown] = useState(entry?.select ? entry.text : null);
+  const [typoError, setTypoError] = useState<string | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  // A new start for the box: taken while rendering, and focused before the next key arrives, so
+  // fast typing doesn't lose a letter.
+  const [entryN, setEntryN] = useState(entry?.n ?? null);
+  if (entry && entry.n !== entryN) {
+    setEntryN(entry.n);
+    setText(entry.text);
+    setShown(entry.select ? entry.text : null);
+    setTypoError(null);
+  }
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (!entry || !el) return;
+    el.focus();
+    if (entry.select) el.select();
+    else el.setSelectionRange(entry.text.length, entry.text.length);
+  }, [entry]);
   if (!chord) return null;
-  const fromBeat = canSplit && scope === "beat";
 
   // Picker values are as shown (transposed, minus capo); labels are stored as detected.
   const shift = display.transpose - display.capo;
@@ -48,6 +82,35 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
     makeLabel(root - shift, q, bass === null ? null : bass - shift);
   const quality = (parsed.quality ?? "maj") as Quality;
   const name = (label: string) => namer(label, chord.start);
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    if (!text.trim()) return;
+    if (text === shown) {
+      onType(null);
+      return;
+    }
+    const c = parseChordName(text);
+    if (c === null) {
+      setTypoError(`Chordlark doesn't know “${text.trim()}”. It knows ${TYPES_KNOWN}, with /bass for a bass note (D/F♯), and N for no chord.`);
+      return;
+    }
+    setTypoError(null);
+    onType(c === "N" ? "N" : store(c.root, c.quality, c.bass));
+  };
+  const onBoxKey = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault(); // just leave the box; another Escape closes the editor
+    setText("");
+    setTypoError(null);
+    e.currentTarget.blur();
+  };
+
+  // Moving where the chord starts: by beats, or by seconds when the song has no beat.
+  const unit = sheet.beats.length ? "beat" : "s";
+  const canEarlier = nudgeChord(sheet, selection.chord, -1) !== sheet;
+  const canLater = nudgeChord(sheet, selection.chord, 1) !== sheet;
+
   const seen = new Set([name(chord.label)]);
   const alts = chord.alts.filter(([l]) => {
     const n = name(l);
@@ -61,25 +124,50 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
       <div className="flex items-baseline justify-between gap-2">
         <div>
           <div className="chord-font text-3xl font-bold">{name(chord.label)}</div>
-          <div className="text-xs text-stone-500">
-            {formatTime(chord.start)}–{formatTime(chord.end)}
+          <div className="text-xs text-stone-500" data-testid="chord-place">
+            From {placeOf(sheet, selection.t)} · {formatTime(selection.t)}–{formatTime(chord.end)}
             {chord.confidence < 1 && ` · ${Math.round(chord.confidence * 100)}% sure`}
           </div>
         </div>
         <button className="btn-quiet px-2 py-1 text-xs" onClick={onClose}>Done</button>
       </div>
 
-      {canSplit && (
-        <Segmented label="Change" value={scope} onChange={setScope}
-          options={[{ value: "whole", label: "Whole chord" }, { value: "beat", label: `From ${formatTime(selection.t)}` }]} />
-      )}
+      <form onSubmit={submit}>
+        <label htmlFor="chord-name" className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-stone-500">
+          Type a chord
+        </label>
+        <div className="flex gap-1.5">
+          <input id="chord-name" ref={input} className="input chord-font" value={text} autoComplete="off" spellCheck={false}
+            placeholder="Am, F♯7, B♭/D, N" maxLength={20} aria-describedby="chord-name-help"
+            onChange={(e) => { setText(e.target.value); setTypoError(null); }} onKeyDown={onBoxKey} />
+          <button className="btn-outline shrink-0" disabled={!text.trim()}>Set</button>
+        </div>
+        {typoError
+          ? <p className="mt-1.5 text-xs text-red-700 dark:text-red-400" role="alert">{typoError}</p>
+          : <p id="chord-name-help" className="mt-1.5 text-xs text-stone-500">Enter sets it and goes on to the next chord.</p>}
+      </form>
+
+      <div>
+        <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">Move where it starts</h3>
+        <div className="flex gap-1" role="group" aria-label="Move where this chord starts">
+          <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!canEarlier} onClick={() => onMove(-1)}
+            aria-label={`Start this chord one ${unit === "s" ? "second" : "beat"} earlier`}>
+            ← 1 {unit}
+          </button>
+          <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!canLater} onClick={() => onMove(1)}
+            aria-label={`Start this chord one ${unit === "s" ? "second" : "beat"} later`}>
+            1 {unit} →
+          </button>
+        </div>
+        <p className="mt-1.5 text-xs text-stone-500">The chord before it gets longer or shorter.</p>
+      </div>
 
       {alts.length > 0 && (
         <div>
           <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">Maybe it's</h3>
           <div className="flex flex-wrap gap-1.5">
             {alts.map(([l, p]) => (
-              <button key={l} className="btn-outline chord-font text-base" onClick={() => onSet(l, fromBeat)}>
+              <button key={l} className="btn-outline chord-font text-base" onClick={() => onSet(l)}>
                 {name(l)} <span className="text-xs font-normal text-stone-500">{Math.round(p * 100)}%</span>
               </button>
             ))}
@@ -95,7 +183,7 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
               className={`btn chord-font border px-0 ${pc === shownRoot
                 ? "border-lark-600 bg-lark-600 text-white"
                 : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
-              onClick={() => onSet(store(pc, quality), fromBeat)}>
+              onClick={() => onSet(store(pc, quality))}>
               {formatNote(pc, tonic, mode)}
             </button>
           ))}
@@ -110,14 +198,14 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
               className={`btn chord-font border px-2.5 py-1.5 ${q === parsed.quality
                 ? "border-lark-600 bg-lark-600 text-white"
                 : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
-              onClick={() => shownRoot !== null && onSet(store(shownRoot, q), fromBeat)}>
+              onClick={() => shownRoot !== null && onSet(store(shownRoot, q))}>
               {name}
             </button>
           ))}
           <button className={`btn border px-2.5 py-1.5 ${chord.label === "N"
             ? "border-lark-600 bg-lark-600 text-white"
             : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
-            onClick={() => onSet("N", fromBeat)}>
+            onClick={() => onSet("N")}>
             No chord
           </button>
         </div>
@@ -134,7 +222,7 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
               className={`btn border px-0 text-sm ${shownBass === null
                 ? "border-lark-600 bg-lark-600 text-white"
                 : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
-              onClick={() => onSet(store(shownRoot, quality, null), fromBeat)}>
+              onClick={() => onSet(store(shownRoot, quality, null))}>
               Root
             </button>
             {Array.from({ length: 12 }, (_, pc) => pc).filter((pc) => pc !== shownRoot).map((pc) => (
@@ -142,7 +230,7 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
                 className={`btn chord-font border px-0 ${pc === shownBass
                   ? "border-lark-600 bg-lark-600 text-white"
                   : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
-                onClick={() => onSet(store(shownRoot, quality, pc), fromBeat)}>
+                onClick={() => onSet(store(shownRoot, quality, pc))}>
                 /{formatNote(pc, tonic, mode)}
               </button>
             ))}

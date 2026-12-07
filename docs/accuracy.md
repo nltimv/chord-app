@@ -56,7 +56,8 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 ## What tends to go wrong
 
 - **Related chords get mixed up**: Am and C, Em and G, Dm and F share two of their three notes.
-  The model's second guess is often the right one; it is listed first when you click a chord.
+  The model's second guess is often the right one; it is listed first when you click a chord in
+  Edit mode.
 - **Extended chords** (7ths, 6ths, sus) are often reported as the plain chord, or the other way
   round.
 - **Slash chords** are only shown with **Simple chords** off. They are found conservatively: it
@@ -66,7 +67,11 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
   hides by naming a different chord (G/D heard as D). A pedal note that is not in the chord (G
   over a C bass) is not written either.
 - **Bar lines one beat off.** If the downbeat is found on the wrong beat, every chord change looks
-  shifted. Use **Move bar lines** (← 1 beat / 1 beat →) to fix the whole song at once.
+  shifted. Use **Move bar lines** (← 1 beat / 1 beat →, in Edit mode) to fix the whole song at
+  once.
+- **A change a beat early or late.** A single chord change can land a beat off, mostly where the
+  harmony moves on a weak beat. In Edit mode, click the chord and use **Move where it starts**
+  (or [ and ]) to shift it by a beat.
 - **Tempo changes, rubato and free time** (solo piano, classical) confuse the beat finder; chords
   are then fitted to a poor grid.
 - **Songs where the voice carries the harmony**, a cappella, heavy distortion, or dense

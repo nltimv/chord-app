@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { exportFilename, exportUrl } from "./export";
 import { pianoVoicing, fretShapes } from "./diagrams";
 import {
-  chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, removeChange, setLabel, splitAt,
-  uniqueLabels,
+  chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, moveChordStart, nudgeChord, placeOf,
+  removeChange, setLabel, splitAt, uniqueLabels,
 } from "./sheet";
 import type { ChordSheet } from "./types";
 
@@ -114,5 +114,40 @@ describe("diagrams", () => {
   it("voices piano chords from the root", () => {
     expect(pianoVoicing("D:maj7").keys).toEqual([2, 6, 9, 13]);
     expect(pianoVoicing("C:maj/3").bass).toBe(4);
+  });
+});
+
+describe("moving where a chord starts", () => {
+  it("moves the change by a beat; the chord before gets shorter or longer", () => {
+    const earlier = nudgeChord(sheet, 2, -1); // G from 2.5 to 2
+    expect(earlier.chords.map((c) => [c.label, c.start, c.end])).toEqual([
+      ["N", 0, 0.5], ["C:maj", 0.5, 2], ["G:maj", 2, 4.5], ["A:min", 4.5, 10],
+    ]);
+    const later = nudgeChord(sheet, 2, 1); // G from 2.5 to 3
+    expect(later.chords[1].end).toBe(3);
+    expect(later.chords[2]).toMatchObject({ start: 3, end: 4.5, label: "G:maj" });
+    expect(sheet.chords[2].start).toBe(2.5); // the original is untouched
+  });
+  it("keeps every chord at least a beat long, and the first chord where it is", () => {
+    expect(moveChordStart(sheet, 2, 0.5)).toBe(sheet); // C would disappear
+    expect(moveChordStart(sheet, 2, 4.5)).toBe(sheet); // G would disappear
+    expect(moveChordStart(sheet, 2, 2.5)).toBe(sheet); // no change
+    expect(nudgeChord(sheet, 0, 1)).toBe(sheet);
+    expect(nudgeChord(sheet, 9, 1)).toBe(sheet);
+    // C starts at the first beat: one beat earlier there is none to go to.
+    expect(nudgeChord(sheet, 1, -1)).toBe(sheet);
+  });
+  it("steps by seconds when there is no beat", () => {
+    const noBeats = { ...sheet, beats: [], downbeats: [] };
+    expect(nudgeChord(noBeats, 3, -1).chords[3].start).toBe(3.5);
+  });
+});
+
+describe("places", () => {
+  it("says where a time is as a person counts it", () => {
+    expect(placeOf(sheet, 0.5)).toBe("bar 1");
+    expect(placeOf(sheet, 1.5)).toBe("bar 1, beat 3");
+    expect(placeOf(sheet, 2.5)).toBe("bar 2");
+    expect(placeOf(sheet, 0.25)).toBe("0:00");
   });
 });

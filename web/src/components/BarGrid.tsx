@@ -4,8 +4,9 @@ import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "reac
 import { useClock, type Clock } from "../lib/clock";
 import type { KeyMark, Namer } from "../lib/display";
 import { fitChord, measureChord } from "../lib/fit";
-import { chordIndexAt, gridBars, lastAtOrBefore, type Bar } from "../lib/sheet";
+import { chordIndexAt, gridBars, lastAtOrBefore, TIME_TOLERANCE, type Bar } from "../lib/sheet";
 import type { ChordSheet } from "../lib/types";
+import type { Selection } from "./ChordEditor";
 
 interface Cell {
   beat: number;
@@ -20,17 +21,17 @@ interface Props {
   namer: Namer;
   keys: KeyMark[];
   selectedKey: number | null;
-  onPickKey: (index: number) => void;
+  onPickKey: ((index: number) => void) | null; // null: keys can't be changed (Edit mode is off)
   clock: Clock;
   lowConfidence: number;
-  selected: number | null;
+  selection: Selection | null;
   onPick: (t: number) => void;
   following: boolean;
   stickyRef: RefObject<HTMLElement | null>;
 }
 
 export default function BarGrid({
-  sheet, namer, keys, selectedKey, onPickKey, clock, lowConfidence, selected, onPick, following, stickyRef,
+  sheet, namer, keys, selectedKey, onPickKey, clock, lowConfidence, selection, onPick, following, stickyRef,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const { bars, metered } = useMemo(() => gridBars(sheet), [sheet]);
@@ -128,7 +129,7 @@ export default function BarGrid({
         {bars.map((b, k) => (
           <BarView key={k} index={k} bar={b} cells={cells[k]} metered={metered} width={barWidth} maxSize={maxSize}
             keys={barKeys.get(k)} selectedKey={selectedKey} onPickKey={onPickKey}
-            activeBeat={k === activeBar ? activeBeat : -1} selected={selected} onPick={onPick} beats={sheet.beats} />
+            activeBeat={k === activeBar ? activeBeat : -1} selection={selection} onPick={onPick} beats={sheet.beats} />
         ))}
       </div>
     </div>
@@ -141,11 +142,11 @@ const NAME_INSET = 12;
 const MIN_SIZE = 10;
 
 const BarView = memo(function BarView({
-  index, bar, cells, metered, width, maxSize, keys, selectedKey, onPickKey, activeBeat, selected, onPick, beats,
+  index, bar, cells, metered, width, maxSize, keys, selectedKey, onPickKey, activeBeat, selection, onPick, beats,
 }: {
   index: number; bar: Bar; cells: Cell[]; metered: boolean; width: number; maxSize: number;
-  keys?: KeyMark[]; selectedKey: number | null; onPickKey: (index: number) => void; activeBeat: number;
-  selected: number | null; onPick: (t: number) => void; beats: number[];
+  keys?: KeyMark[]; selectedKey: number | null; onPickKey: ((index: number) => void) | null; activeBeat: number;
+  selection: Selection | null; onPick: (t: number) => void; beats: number[];
 }) {
   const active = activeBeat >= 0;
   const cellWidth = width / Math.max(1, cells.length);
@@ -161,13 +162,19 @@ const BarView = memo(function BarView({
         style={{ gridTemplateColumns: `repeat(${cells.length}, minmax(0, 1fr))` }}>
         {cells.map((c, i) => {
           const isNow = c.beat === activeBeat;
-          const isSel = selected !== null && c.chord === selected;
+          // The chosen beat, and the rest of its chord that an edit changes.
+          const inSel = selection !== null && c.chord === selection.chord;
+          const isPicked = inSel && Math.abs(beats[c.beat] - selection.t) <= TIME_TOLERANCE;
+          const changes = inSel && beats[c.beat] >= selection.t - TIME_TOLERANCE;
           return (
-            <button key={c.beat} data-space-plays data-beat={c.beat} data-now={isNow || undefined} onClick={() => onPick(beats[c.beat])}
+            <button key={c.beat} data-space-plays data-beat={c.beat} data-now={isNow || undefined}
+              data-selected={isPicked || undefined} onClick={() => onPick(beats[c.beat])}
               aria-label={`${metered ? `Bar ${bar.number || "pickup"}, beat ${i + 1}` : `Beat ${c.beat + 1}`}${c.name ? `: ${c.name}` : ""}`}
-              className={`relative h-14 min-w-0 text-left transition-colors ${i > 0 ? "border-l border-stone-100 dark:border-stone-800/70" : ""} ${isSel
+              className={`relative h-14 min-w-0 text-left transition-colors ${i > 0 ? "border-l border-stone-100 dark:border-stone-800/70" : ""} ${isPicked
+                ? "ring-2 ring-inset ring-glow-500" : ""} ${changes
                 ? "bg-glow-200/50 dark:bg-amber-900/40"
-                : isNow ? "bg-lark-100 dark:bg-lark-900/60" : "hover:bg-stone-100 dark:hover:bg-stone-800"}`}>
+                : inSel ? "bg-glow-100/40 dark:bg-amber-950/30"
+                  : isNow ? "bg-lark-100 dark:bg-lark-900/60" : "hover:bg-stone-100 dark:hover:bg-stone-800"}`}>
               {c.name !== null && <CellName name={c.name} span={c.span} unsure={c.unsure}
                 room={cellWidth ? c.span * cellWidth - NAME_INSET : 0} maxSize={maxSize} />}
               <span className={`absolute bottom-1.5 left-1/2 h-1.5 w-1.5 -translate-x-1/2 rounded-full ${isNow
@@ -180,10 +187,18 @@ const BarView = memo(function BarView({
   );
 });
 
-/** A key above the grid or the timeline: shows where the key starts, and opens the key editor. */
+/** A key above the grid or the timeline: shows where the key starts, and opens the key editor
+ * (in Edit mode; otherwise it is only a label). */
 export function KeyButton({ mark, selected, onPick, className = "" }: {
-  mark: KeyMark; selected: boolean; onPick: (index: number) => void; className?: string;
+  mark: KeyMark; selected: boolean; onPick: ((index: number) => void) | null; className?: string;
 }) {
+  if (!onPick)
+    return (
+      <span data-testid="key-mark"
+        className={`key-mark h-5 rounded bg-glow-200/70 px-1.5 text-[11px] font-semibold leading-5 text-stone-700 dark:bg-amber-900/50 dark:text-amber-100 ${className}`}>
+        Key {mark.name}
+      </span>
+    );
   return (
     <button type="button" data-testid="key-mark" aria-pressed={selected} title="Change the key"
       onClick={() => onPick(mark.index)}

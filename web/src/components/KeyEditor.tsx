@@ -1,7 +1,7 @@
 // Fix a key: its note, major or minor, and where the key change into it is.
 import { formatTime } from "../lib/format";
-import { keyRegions, moveKeyChange, stepBeats } from "../lib/keys";
-import { gridBars, lastAtOrBefore, TIME_TOLERANCE } from "../lib/sheet";
+import { keyRegions, moveKeyChange } from "../lib/keys";
+import { placeOf, stepBeats } from "../lib/sheet";
 import { formatNote, parseNote } from "../lib/theory";
 import type { ChordSheet, Mode } from "../lib/types";
 import { Segmented } from "./ui";
@@ -10,18 +10,6 @@ const mod12 = (x: number) => ((x % 12) + 12) % 12;
 
 const PICKED = "border-lark-600 bg-lark-600 text-white";
 const UNPICKED = "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800";
-
-/** Where in the song time t is, as a person counts it: "bar 17", "bar 3, beat 2" or "1:05". */
-export function placeOf(sheet: ChordSheet, t: number): string {
-  const { bars, metered } = gridBars(sheet);
-  const beat = lastAtOrBefore(sheet.beats, t + TIME_TOLERANCE);
-  if (beat < 0 || !bars.length || Math.abs(sheet.beats[beat] - t) > TIME_TOLERANCE) return formatTime(t);
-  if (!metered) return `beat ${beat + 1}`;
-  const k = Math.max(0, lastAtOrBefore(bars.map((b) => sheet.beats[b.start]), t + TIME_TOLERANCE));
-  const bar = bars[k].number === 0 ? "the pickup" : `bar ${bars[k].number}`;
-  const inBar = beat - bars[k].start + 1;
-  return inBar === 1 ? bar : `${bar}, beat ${inBar}`;
-}
 
 export default function KeyEditor({ sheet, index, transpose, onSet, onMove, onRemove, onClose }: {
   sheet: ChordSheet;

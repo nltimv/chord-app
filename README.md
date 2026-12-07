@@ -5,7 +5,8 @@ finds the beat, the bars, the chords, the key and the tempo, then plays the song
 chord lit up as it goes. No GPU, no cloud service, no account.
 
 **Chords are detected automatically, and some will be wrong.** Chordlark is built to make fixing
-them quick: click a chord to see what else it might be, pick the right one, save.
+them quick: turn on **Edit mode**, click a chord to see what else it might be (or type the right
+one), save.
 
 ## What it does
 
@@ -25,9 +26,11 @@ them quick: click a chord to see what else it might be, pick the right one, save
 - **Slash chords**: where the bass clearly plays another note than the root, the chord is written
   with it (D/F♯, Am/G), shown with simple chords off. Found conservatively; see
   [docs/accuracy.md](docs/accuracy.md).
-- **Fix chords**: the model's alternatives first, or any root, chord type and bass note; change a
-  whole chord or from a beat on; remove a change; start a new key from a beat; move the bar lines
-  by a beat. Undo, save, and "Back to detected" at any time.
+- **Fix chords** in **Edit mode** (off by default, so playing along never changes anything): a
+  chord changes from the beat you click on, to the model's alternatives, any root, chord type and
+  bass note, or a name you type (Am, F♯7, B♭/D). Move where a chord starts by a beat, remove a
+  change, start a new key from a beat, move the bar lines by a beat. Undo, save, and "Back to
+  detected" at any time.
 - **Log in** with one password, or with **single sign-on** (OpenID Connect: Authentik, Keycloak,
   Google, …) where everyone has their own songs (see
   [configuration](docs/configuration.md#single-sign-on-authoidc)).
@@ -35,7 +38,10 @@ them quick: click a chord to see what else it might be, pick the right one, save
   checked, and `chordlark eval --library` scores them (see
   [Measuring it yourself](docs/accuracy.md#measuring-it-yourself)).
 - **Export** a ChordPro chart, plain text or JSON, or print / save as PDF.
-- **Keyboard**: space plays or pauses, ← and → move one bar, Ctrl/⌘+Z undoes an edit.
+- **Keyboard**: space plays or pauses, ← and → move one bar, Ctrl/⌘+Z undoes an edit. In Edit
+  mode: ← and → choose a beat, type a chord name and Enter to set it and go on to the next chord,
+  [ and ] start the chord a beat earlier or later, Delete joins it to the chord before (the full
+  list is under "Keyboard shortcuts" in Edit mode).
 - **Experimental**: import from YouTube with yt-dlp (off by default; see
   [docs/youtube-import.md](docs/youtube-import.md)).
 
