@@ -5,9 +5,11 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
+import numpy as np
+
 from .. import media
 from ..sheet import ChordSheet, Key, KeyRegion, MadeWith, compute_bars
-from . import grid
+from . import bass, grid
 from .base import STAGE_START, AnalysisError, CancelFn, Cancelled, ProgressFn, Quality, Stage
 from .key import find_key, find_key_regions
 from .weights import weights_path
@@ -105,6 +107,7 @@ class RealAnalyzer:
             labels=frames.labels,
             chroma=frames.chroma,
             chroma_frames=frames.chroma_frames,
+            bass_frames=frames.bass_frames,
             made_with=MadeWith(
                 chords=CHORD_MODEL_NAME.get(chord_model, chord_model),
                 beats=beat_name.replace("-", " "),
@@ -123,10 +126,12 @@ def build_sheet(
     chroma,
     made_with: MadeWith,
     chroma_frames=None,
+    bass_frames=None,
 ) -> ChordSheet:
     """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key.
 
-    ``chroma_frames`` (pitch content per chord frame) is needed to find key changes.
+    ``chroma_frames`` (pitch content per chord frame) is needed to find key changes, and
+    ``bass_frames`` (bass-register energy per chord frame) to find slash chords.
     """
     db_idx = grid.snap_to_beats(beats, downbeats)
     bpb = grid.estimate_meter(len(beats), db_idx)
@@ -135,6 +140,9 @@ def build_sheet(
     probs = grid.unit_probs(frame_probs, frame_times, bounds)
     costs = grid.switch_costs(bounds, beats, reg, bpb)
     chords = grid.segments(probs, bounds, labels, costs)
+    if bass_frames is not None:
+        units = bass.unit_bass(np.asarray(bass_frames), np.asarray(frame_times), bounds)
+        chords = bass.add_bass(chords, bounds, units, bpb)
     key = find_key(chroma, [(c.label, c.end - c.start) for c in chords])
     main = Key(tonic=key.tonic_name, mode=key.mode, confidence=key.confidence) if key else None
     regions = _key_regions(beats, reg, bpb, duration, chroma_frames, frame_times, chords)

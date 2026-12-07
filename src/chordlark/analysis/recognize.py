@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from .. import theory
+from .bass import bass_frames_from_cqt
 
 SAMPLE_RATE = 22050
 HOP = 2048
@@ -34,6 +35,7 @@ class ChordFrames:
     labels: tuple[str, ...]
     chroma: np.ndarray  # 12-vector of pitch-class energy for key finding
     chroma_frames: np.ndarray | None = None  # (frames, 12): the same per frame, for key changes
+    bass_frames: np.ndarray | None = None  # (frames, 12): bass-register energy, for slash chords
 
 
 def cqt_features(y: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
@@ -141,4 +143,5 @@ class ChordRecognizer:
         total = frames.sum(axis=0)
         chroma = total / total.sum() if total.sum() > 0 else total
         return ChordFrames(probs.astype(np.float32), times, BTC_LABELS, chroma,
-                           frames.astype(np.float32))
+                           frames.astype(np.float32),
+                           bass_frames_from_cqt(feats).astype(np.float32))

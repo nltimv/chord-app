@@ -71,6 +71,18 @@ Tempo: the median beat interval is quantised by beat_this's 20 ms frames (140 BP
   chords two to a bar), where a beat is only four or five of the model's 0.09-second frames.
 - **Key:** Krumhansl–Kessler profiles on the CQT chroma, plus the chord-tone histogram and a bonus
   for the tonic chord's share of the song.
+- **Bass notes:** the CQT's power per semitone from C1 up, weighted (full from C2 to E2, fading
+  out by A3; the lowest octave at a quarter, because short notes there smear over two or three
+  semitones and their octave says the same more sharply), folded to 12 pitch classes, and
+  averaged per beat weighted by loudness. A chord gets a bass note when one note has at least
+  35 % of the bass energy, 2.5 times the root's, and is a chord tone or a seventh; inside a
+  chord a Viterbi pass over root and allowed bass notes (a change costs 2) may split it where a
+  new bass lasts a bar. Measured per beat on 69 generated songs through the full pipeline
+  (descending lines such as C – G/B – Am – Am/G, D/F♯, Em/G, B7/D♯; bass held, in eighths, or
+  absent; guitar, piano or high chord voicings; 96–128 BPM; plain songs with held, root–fifth,
+  walking and octave bass lines): 1015 of 1200 slash-chord beats found, none with the wrong
+  bass, and no slash chord on any of 6112 plain beats. Peak-picking the low spectrum found
+  slightly more but invented slash chords on eighth-note bass lines, so it was dropped.
 - **Key changes:** each bar is scored for the 24 keys from itself and four bars either side, the
   scores are reduced to the 12 key signatures, and a Viterbi pass picks a signature per bar where a
   change costs 24 (three times that to a neighbouring signature, so ♭VII and IV sections don't

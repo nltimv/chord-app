@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { computeBars } from "./sheet";
 import {
-  allLabels, displayLabel, formatChord, formatKey, isValidLabel, parseNote, shapeKey,
+  allLabels, displayLabel, formatChord, formatKey, isValidLabel, makeLabel, parseNote, shapeKey,
   simplifyLabel, suggestCapo, toLabel, parse, transposeLabel,
 } from "./theory";
 import type { Mode } from "./types";
@@ -74,6 +74,13 @@ describe("vocabulary", () => {
     const labels = allLabels();
     expect(labels.length).toBe(12 * 14 + 2);
     for (const l of labels) expect(toLabel(parse(l))).toBe(l);
+  });
+  it("makes labels with a bass note", () => {
+    expect(makeLabel(9, "min")).toBe("A:min");
+    expect(makeLabel(9, "min", 7)).toBe("A:min/b7");
+    expect(makeLabel(2, "maj", 6)).toBe("D:maj/3");
+    expect(makeLabel(-1, "maj", 3)).toBe("B:maj/3");
+    expect(makeLabel(0, "maj", 12)).toBe("C:maj"); // the root itself: no slash
   });
   it("does not accept inherited property names", () => {
     expect(isValidLabel("C:toString")).toBe(false);

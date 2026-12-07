@@ -230,10 +230,19 @@ def transpose_label(label: str, semitones: int) -> str:
     return to_label(transpose_chord(parse(label), semitones))
 
 
+# Bass notes a simple chord keeps: its third and fifth, and a seventh (C/B♭, Am/G).
+SIMPLE_BASS_EXTRA = (10, 11)
+
+
 def simplify_chord(chord: Chord) -> Chord:
+    """Major or minor, keeping a bass note that fits the simple chord (D/F♯, Am/G)."""
     if not chord.is_chord:
         return chord
-    return Chord(chord.root, SIMPLE_QUALITY[chord.quality], None)
+    quality = SIMPLE_QUALITY[chord.quality]
+    bass = chord.bass
+    if bass is not None and bass not in CHORD_TONES[quality] and bass not in SIMPLE_BASS_EXTRA:
+        bass = None
+    return Chord(chord.root, quality, bass)
 
 
 def simplify_label(label: str) -> str:

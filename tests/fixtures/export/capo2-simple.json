@@ -23,7 +23,7 @@
     {
       "start": 4.0,
       "end": 5.0,
-      "name": "C"
+      "name": "C/E"
     },
     {
       "start": 5.0,
@@ -93,7 +93,7 @@
       {
         "start": 4.0,
         "end": 5.0,
-        "label": "D:maj",
+        "label": "D:maj/3",
         "confidence": 0.7,
         "alts": []
       },

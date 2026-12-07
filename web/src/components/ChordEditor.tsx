@@ -41,7 +41,11 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
       return [null, null] as const;
     }
   })();
-  const store = (root: number, q: Quality) => makeLabel(root - shift, q);
+  // The bass note stays put when the root or the type changes (Am/G → C/G).
+  const shownBass = parsed.root === null || parsed.bass === null ? null : (((parsed.root + parsed.bass + shift) % 12) + 12) % 12;
+  const store = (root: number, q: Quality, bass: number | null = shownBass) =>
+    makeLabel(root - shift, q, bass === null ? null : bass - shift);
+  const quality = (parsed.quality ?? "maj") as Quality;
   const name = (label: string) => namer(label, chord.start);
   const seen = new Set([name(chord.label)]);
   const alts = chord.alts.filter(([l]) => {
@@ -90,7 +94,7 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
               className={`btn chord-font border px-0 ${pc === shownRoot
                 ? "border-lark-600 bg-lark-600 text-white"
                 : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
-              onClick={() => onSet(store(pc, (parsed.quality ?? "maj") as Quality), fromBeat)}>
+              onClick={() => onSet(store(pc, quality), fromBeat)}>
               {formatNote(pc, tonic, mode)}
             </button>
           ))}
@@ -120,6 +124,30 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
           <p className="mt-2 text-xs text-stone-500">Simple chords is on, so this chord is shown without its extras.</p>
         )}
       </div>
+
+      {shownRoot !== null && (
+        <div>
+          <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">Bass note</h3>
+          <div className="grid grid-cols-6 gap-1" role="group" aria-label="Bass note">
+            <button aria-pressed={shownBass === null}
+              className={`btn border px-0 text-sm ${shownBass === null
+                ? "border-lark-600 bg-lark-600 text-white"
+                : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
+              onClick={() => onSet(store(shownRoot, quality, null), fromBeat)}>
+              Root
+            </button>
+            {Array.from({ length: 12 }, (_, pc) => pc).filter((pc) => pc !== shownRoot).map((pc) => (
+              <button key={pc} aria-pressed={pc === shownBass} aria-label={`Bass ${formatNote(pc, tonic, mode)}`}
+                className={`btn chord-font border px-0 ${pc === shownBass
+                  ? "border-lark-600 bg-lark-600 text-white"
+                  : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
+                onClick={() => onSet(store(shownRoot, quality, pc), fromBeat)}>
+                /{formatNote(pc, tonic, mode)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2 border-t border-stone-200 pt-3 dark:border-stone-800">
         <button className="btn-outline" disabled={selection.chord === 0} onClick={onRemoveChange}

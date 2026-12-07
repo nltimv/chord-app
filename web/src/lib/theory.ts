@@ -107,8 +107,11 @@ export function toLabel(c: Chord): string {
   return s;
 }
 
-export function makeLabel(root: number, quality: Quality): string {
-  return `${SHARP_NAMES[((root % 12) + 12) % 12]}:${quality}`;
+/** A label from a root, a chord type and, for a slash chord, the bass note (pitch classes). */
+export function makeLabel(root: number, quality: Quality, bass: number | null = null): string {
+  const r = ((root % 12) + 12) % 12;
+  const iv = bass === null ? 0 : (((bass - r) % 12) + 12) % 12;
+  return `${SHARP_NAMES[r]}:${quality}` + (iv ? `/${SEMITONE_DEGREE[iv]}` : "");
 }
 
 export function noteNames(tonic: number | null, mode: Mode | null): string[] {
@@ -174,9 +177,15 @@ export function transposeLabel(label: string, semitones: number): string {
   return toLabel(transposeChord(parse(label), semitones));
 }
 
+// Bass notes a simple chord keeps: its third and fifth, and a seventh (C/B♭, Am/G).
+const SIMPLE_BASS_EXTRA = [10, 11];
+
+/** Major or minor, keeping a bass note that fits the simple chord (D/F♯, Am/G). */
 export function simplifyChord(c: Chord): Chord {
   if (c.special) return c;
-  return { root: c.root, quality: SIMPLE_QUALITY[c.quality!], bass: null, special: null };
+  const quality = SIMPLE_QUALITY[c.quality!];
+  const keep = c.bass !== null && (CHORD_TONES[quality].includes(c.bass) || SIMPLE_BASS_EXTRA.includes(c.bass));
+  return { root: c.root, quality, bass: keep ? c.bass : null, special: null };
 }
 
 export function simplifyLabel(label: string): string {

@@ -159,6 +159,15 @@ test("a key change is shown and chords are spelled in the new key", async ({ pag
   await expect(page.locator('[data-beat="76"]')).toHaveAttribute("aria-label", /: G♭$/);
   await expect(page.locator('[data-beat="60"]')).toHaveAttribute("aria-label", /: F$/);
 
+  // A bass note can be set by hand: G becomes G/B, then G again.
+  await page.locator('[data-beat="4"]').click();
+  const editor = page.getByTestId("chord-editor");
+  await editor.getByRole("button", { name: "Bass B", exact: true }).click();
+  await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: G\/B$/);
+  await editor.getByRole("button", { name: "Root", exact: true }).click();
+  await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: G$/);
+  await closeEditor(page, info.project.name === "phone");
+
   // Transposing moves both keys.
   await page.getByRole("button", { name: "Transpose up" }).click();
   await expect(page.getByTestId("key")).toContainText("Key D♭ → D (was C → D♭)");

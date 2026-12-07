@@ -21,7 +21,14 @@ underline, and makes fixing a chord a two-click job. Treat the result as a first
    of each beat counts more than its second half, and a change on the bar line is slightly
    preferred, so a chord that is played half a beat early (a "push") is written on the beat it
    leads into, as a chord chart would.
-5. **Finding the key.** Krumhansl–Kessler key profiles on the song's pitch content, weighted by
+5. **Finding the bass note.** The low end of the spectrum (roughly 30 to 200 Hz) is folded into
+   a "bass chroma" per beat. A chord becomes a slash chord (Em/G, D/F♯, Am/G) only when one note
+   clearly dominates the bass: at least 35 % of the bass energy and 2.5 times as much as the
+   root, and it has to be the chord's third, fifth or seventh (or a seventh below a triad, as in
+   C/B♭). The chord model can't tell Am from Am/G (same notes), so where the bass changes under a
+   held chord the chord is split, but only if the new bass lasts at least a bar: a walking bass
+   line or a bass that alternates between root and fifth is not written out.
+6. **Finding the key.** Krumhansl–Kessler key profiles on the song's pitch content, weighted by
    the chords found. For songs of 24 bars or more Chordlark also looks for **key changes**: it
    scores every bar (with its neighbours) for all keys and only accepts a change that lasts at
    least 8 bars and is clearly better than staying put. Chord names follow the key they are in, so
@@ -47,7 +54,11 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
   The model's second guess is often the right one; it is listed first when you click a chord.
 - **Extended chords** (7ths, 6ths, sus) are often reported as the plain chord, or the other way
   round.
-- **Slash chords** (G/B) are not detected: the bass note is not analysed yet.
+- **Slash chords** are found conservatively: it is better to show G than a wrong G/B. Missed
+  most often: a bass that changes within the bar (C – C/E in two beats), songs without a bass
+  instrument (where the guitar's lowest note is the bass), and bass notes that the chord model
+  hides by naming a different chord (G/D heard as D). A pedal note that is not in the chord (G
+  over a C bass) is not written either.
 - **Bar lines one beat off.** If the downbeat is found on the wrong beat, every chord change looks
   shifted. Use **Move bar lines** (← 1 beat / 1 beat →) to fix the whole song at once.
 - **Tempo changes, rubato and free time** (solo piano, classical) confuse the beat finder; chords
@@ -67,8 +78,9 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
 - Click (or tap) any chord in the bar grid or the timeline. Playback jumps there and the editor
   opens.
 - **Maybe it's…** lists the model's next guesses with their probabilities.
-- Or choose a **root** and a **type**. **From** (a time) changes the chord only from the beat you
-  clicked, splitting it in two.
+- Or choose a **root**, a **type** and a **bass note** (/B makes G into G/B; **Root** removes it).
+  Changing the root or the type keeps the bass note. **From** (a time) changes the chord only
+  from the beat you clicked, splitting it in two.
 - **Remove change** joins the chord to the one before it.
 - **Save** stores your version; **Back to detected** throws it away. Exports and prints use the
   saved chords.
