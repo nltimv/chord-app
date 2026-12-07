@@ -17,7 +17,7 @@ tests again.
 
 ## Versions
 
-The version comes from the tag (`v1.2.3` → `1.2.3`); the build number is the release workflow's
+The version comes from the tag (`v1.2.3` → `1.2.3`, and `v0.1` → `0.1.0`); the build number is the release workflow's
 run number, so it goes up with every release and differs if the same version is ever tagged
 again. With build 42:
 
@@ -34,8 +34,10 @@ again. With build 42:
   on.
 - Pre-releases (`v1.3.0-rc.1`) get only `1.3.0-rc.1_42` and `1.3.0-rc.1`, and never move `latest`.
   Helm skips pre-release charts unless asked for them (`--devel` or an exact `--version`).
-- A tag that is not `vMAJOR.MINOR.PATCH` (with an optional `-pre.release`) fails the workflow
-  before anything is built.
+- A tag that is not `vMAJOR.MINOR.PATCH` or `vMAJOR.MINOR` (with an optional `-pre.release`)
+  fails the workflow before anything is built.
+- The workflow runs as it is in the tagged commit. To release again after fixing it, tag a newer
+  commit (or move the tag: `git tag -f v1.2.3 && git push -f origin v1.2.3`).
 
 ## Installing a release
 

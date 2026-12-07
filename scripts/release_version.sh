@@ -2,7 +2,7 @@
 # Release versions from a git tag and a build number, as KEY=value lines (for $GITHUB_OUTPUT).
 # Usage: scripts/release_version.sh TAG BUILD   e.g.  scripts/release_version.sh v1.2.3 42
 #
-#   version     1.2.3          the tag without its "v"
+#   version     1.2.3          the tag without its "v" (v1.2 counts as 1.2.0)
 #   build       42             the build number (the release workflow's run number)
 #   full        1.2.3+42       SemVer with the build as build metadata: the chart's version and
 #                              appVersion, and what `chordlark --version` prints in the image
@@ -16,18 +16,23 @@ TAG="${1:?usage: release_version.sh TAG BUILD}"
 BUILD="${2:?usage: release_version.sh TAG BUILD}"
 
 version="${TAG#v}"
-# SemVer 2.0 without build metadata (the build number is added here).
-semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
+# SemVer 2.0 without build metadata (the build number is added here); the patch number may be left
+# out (v1.2 is 1.2.0).
+semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$'
 if ! printf '%s\n' "$version" | grep -Eq "$semver"; then
-  echo "The tag '$TAG' is not a version: use vMAJOR.MINOR.PATCH, such as v1.2.3 or v1.3.0-rc.1" >&2
+  echo "The tag '$TAG' is not a version: use vMAJOR.MINOR.PATCH or vMAJOR.MINOR, such as v1.2.3, v0.1 or v1.3.0-rc.1" >&2
   exit 1
 fi
+core="${version%%-*}"
+case "$core" in
+  *.*.*) ;;
+  *) version="$core.0${version#"$core"}"; core="$core.0" ;;
+esac
 if ! printf '%s\n' "$BUILD" | grep -Eq '^[1-9][0-9]*$'; then
   echo "The build number '$BUILD' is not a positive whole number" >&2
   exit 1
 fi
 
-core="${version%%-*}"
 major="${core%%.*}"
 minor="${core#*.}"
 minor="${minor%%.*}"
