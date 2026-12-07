@@ -107,22 +107,28 @@ def create_song(
     duration_s: float,
     size: int,
     video_dropped: bool,
+    owner_id: str,
     source: str = "upload",
     source_url: str | None = None,
 ) -> sqlite3.Row:
     db.execute(
         "INSERT INTO songs (id, title, original_filename, kind, source, source_url, media_path, "
-        "audio_path, duration_s, size, video_dropped, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "audio_path, duration_s, size, video_dropped, created_at, owner_id) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (song_id, title, original_filename, kind, source, source_url, media_path, audio_path,
-         duration_s, size, int(video_dropped), now()),
+         duration_s, size, int(video_dropped), now(), owner_id),
     )  # fmt: skip
-    return get_song_row(db, song_id)
+    return get_song_row(db, song_id, owner=owner_id)
 
 
-def get_song_row(db: Database, song_id: str) -> sqlite3.Row:
+# Every query a request can reach takes ``owner``: the id of the signed-in user, whose songs are
+# the only ones they can see, or None where every song may be seen (one user: a password or no
+# login; or the app itself, such as the job runner). Someone else's song reads as missing.
+
+
+def get_song_row(db: Database, song_id: str, *, owner: str | None) -> sqlite3.Row:
     row = db.one("SELECT * FROM songs WHERE id = ?", (song_id,))
-    if row is None:
+    if row is None or (owner is not None and row["owner_id"] != owner):
         raise NotFound("No song with this id.")
     return row
 
@@ -139,9 +145,13 @@ def _decode_cursor(cursor: str) -> tuple[str, str]:
     return created_at, song_id
 
 
-def list_songs(db: Database, q: str | None, cursor: str | None, limit: int) -> dict[str, Any]:
+def list_songs(db: Database, q: str | None, cursor: str | None, limit: int, *,
+               owner: str | None) -> dict[str, Any]:  # fmt: skip
     where = []
     args: list[Any] = []
+    if owner is not None:
+        where.append("owner_id = ?")
+        args.append(owner)
     if q:
         where.append("title LIKE ? ESCAPE '\\'")
         esc = q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
@@ -164,12 +174,14 @@ def list_songs(db: Database, q: str | None, cursor: str | None, limit: int) -> d
     }
 
 
-def rename_song(db: Database, song_id: str, title: str) -> None:
+def rename_song(db: Database, song_id: str, title: str, *, owner: str | None) -> None:
+    get_song_row(db, song_id, owner=owner)
     if db.execute("UPDATE songs SET title = ? WHERE id = ?", (title, song_id)) == 0:
         raise NotFound("No song with this id.")
 
 
-def delete_song(db: Database, song_id: str) -> None:
+def delete_song(db: Database, song_id: str, *, owner: str | None) -> None:
+    get_song_row(db, song_id, owner=owner)
     if db.execute("DELETE FROM songs WHERE id = ?", (song_id,)) == 0:
         raise NotFound("No song with this id.")
 
@@ -206,8 +218,8 @@ def record_timing(db: Database, quality: str, seconds: float, duration_s: float)
             )
 
 
-def queue_analysis(db: Database, song_id: str, quality: str) -> str:
-    song = get_song_row(db, song_id)
+def queue_analysis(db: Database, song_id: str, quality: str, *, owner: str | None) -> str:
+    song = get_song_row(db, song_id, owner=owner)
     with db.transaction() as c:
         active = c.execute(
             "SELECT id FROM analyses WHERE song_id = ? AND state IN ('queued', 'running')",
@@ -253,10 +265,15 @@ def analysis_dict(db: Database, row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def get_analysis_row(db: Database, analysis_id: str) -> sqlite3.Row:
+def get_analysis_row(db: Database, analysis_id: str, *, owner: str | None) -> sqlite3.Row:
     row = db.one("SELECT * FROM analyses WHERE id = ?", (analysis_id,))
     if row is None:
         raise NotFound("No analysis with this id.")
+    if owner is not None:
+        try:
+            get_song_row(db, row["song_id"], owner=owner)
+        except NotFound:
+            raise NotFound("No analysis with this id.") from None
     return row
 
 
@@ -282,8 +299,8 @@ class ChordsView:
     checked: bool = False  # the user checked every chord of the edited sheet
 
 
-def get_chords(db: Database, song_id: str) -> ChordsView:
-    get_song_row(db, song_id)
+def get_chords(db: Database, song_id: str, *, owner: str | None) -> ChordsView:
+    get_song_row(db, song_id, owner=owner)
     done = _latest_done_sheet(db, song_id)
     edit = db.one("SELECT * FROM edits WHERE song_id = ?", (song_id,))
     return ChordsView(
@@ -296,9 +313,10 @@ def get_chords(db: Database, song_id: str) -> ChordsView:
     )
 
 
-def save_edit(db: Database, song_id: str, sheet: ChordSheet | None, if_match: int) -> int:
+def save_edit(db: Database, song_id: str, sheet: ChordSheet | None, if_match: int, *,
+              owner: str | None) -> int:  # fmt: skip
     """Save (or with sheet=None, drop) the edited sheet if the version still matches."""
-    get_song_row(db, song_id)
+    get_song_row(db, song_id, owner=owner)
     done = _latest_done_sheet(db, song_id)
     with db.transaction() as c:
         row = c.execute("SELECT version FROM edits WHERE song_id = ?", (song_id,)).fetchone()
@@ -318,11 +336,12 @@ def save_edit(db: Database, song_id: str, sheet: ChordSheet | None, if_match: in
     return version
 
 
-def set_checked(db: Database, song_id: str, checked: bool, if_match: int) -> int:
+def set_checked(db: Database, song_id: str, checked: bool, if_match: int, *,
+                owner: str | None) -> int:  # fmt: skip
     """Mark (or unmark) the song's chords as checked all the way through, if the version still
     matches. Checking chords that were never edited keeps a copy of the detected ones as the
     edit, so finding the chords again later doesn't change what was checked."""
-    get_song_row(db, song_id)
+    get_song_row(db, song_id, owner=owner)
     done = _latest_done_sheet(db, song_id)
     with db.transaction() as c:
         row = c.execute("SELECT version, sheet FROM edits WHERE song_id = ?", (song_id,)).fetchone()
@@ -349,6 +368,6 @@ def set_checked(db: Database, song_id: str, checked: bool, if_match: int) -> int
     return version
 
 
-def current_sheet(db: Database, song_id: str) -> ChordSheet | None:
-    v = get_chords(db, song_id)
+def current_sheet(db: Database, song_id: str, *, owner: str | None) -> ChordSheet | None:
+    v = get_chords(db, song_id, owner=owner)
     return v.edited or v.detected

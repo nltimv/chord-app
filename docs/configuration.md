@@ -9,7 +9,7 @@ directly. A bad value stops the server at start with a message that says what to
 | Variable | Default | What it does |
 |---|---|---|
 | `APP_PASSWORD` | (none) | The password for the web app, at least 8 characters. It is stored as an Argon2 hash in the database; the plain password is never stored. Changing it logs everyone out. Once set, the server keeps working if the variable is removed later. |
-| `AUTH` | `password` | `password`, or `none` for no login at all. `none` is refused on any address but `127.0.0.1`/`::1` unless `I_HAVE_A_PROXY=true`. |
+| `AUTH` | `password` | `password` (one password, one shared library), `oidc` (single sign-on: each person logs in with their own account and has their own songs; see below), or `none` for no login at all. `none` is refused on any address but `127.0.0.1`/`::1` unless `I_HAVE_A_PROXY=true`. |
 | `I_HAVE_A_PROXY` | `false` | Set to `true` when a reverse proxy in front of Chordlark asks for a login itself, so `AUTH=none` can listen on other addresses. |
 | `SECURE_COOKIES` | `auto` | `auto` marks the session cookie `Secure` when the request came over HTTPS (directly or through a trusted proxy). `true` always does; `false` never does. |
 | `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Proxies whose `X-Forwarded-*` headers are trusted (passed to uvicorn). Set it to your reverse proxy's address. |
@@ -17,6 +17,60 @@ directly. A bad value stops the server at start with a message that says what to
 | `PORT` | `8080` | Port the server listens on. |
 
 Logins are rate-limited: 5 attempts a minute and 30 an hour from one address, 300 an hour in all.
+
+### Single sign-on (`AUTH=oidc`)
+
+People log in at an OpenID Connect provider, such as Authentik, Keycloak, Authelia, Zitadel,
+Google or Microsoft Entra ID, and each has their own songs: nobody sees, plays, edits or deletes
+anyone else's.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `OIDC_ISSUER` | (required) | The provider's issuer URL, such as `https://auth.example.com/application/o/chordlark/` (Authentik) or `https://id.example.com/realms/home` (Keycloak). Its discovery document is `<issuer>/.well-known/openid-configuration`. |
+| `OIDC_CLIENT_ID` | (required) | The client (application) id at the provider. |
+| `OIDC_CLIENT_SECRET` | (none) | The client secret. Leave it out for a public client: PKCE is always used. |
+| `PUBLIC_URL` | (required) | Where people open Chordlark, such as `https://chords.example.com`. The provider sends them back to `<PUBLIC_URL>/api/auth/callback`. |
+| `OIDC_PROVIDER_NAME` | (none) | Shown on the button: "Log in with *name*". |
+| `OIDC_SCOPES` | `openid email profile` | The scopes asked for. Add the one your provider needs for groups, if any. |
+| `OIDC_ALLOWED_EMAILS` | (none) | Comma-separated email addresses, or `@example.com` for a whole domain, that may use Chordlark. Only addresses the provider marks as verified count. |
+| `OIDC_ALLOWED_GROUPS` | (none) | Comma-separated groups that may use Chordlark. |
+| `OIDC_GROUPS_CLAIM` | `groups` | The claim (in the ID token or the user info) that lists a person's groups. |
+| `OIDC_TRUST_UNVERIFIED_EMAILS` | `false` | Let addresses without `email_verified: true` count for `OIDC_ALLOWED_EMAILS`. Some providers (Microsoft Entra ID) never send it; only turn this on if the provider doesn't let people choose their own address. |
+
+Without `OIDC_ALLOWED_EMAILS` and `OIDC_ALLOWED_GROUPS`, **anyone the provider lets log in to this
+client can use Chordlark**, and the server says so in its log at start. That is fine when the
+provider decides (an Authentik or Keycloak application only some people can open); with Google,
+it means anyone with a Google account.
+
+At the provider, create a confidential client (or a public one, without a secret) with the
+authorization code flow, the redirect URI `<PUBLIC_URL>/api/auth/callback`, and the `openid`,
+`email` and `profile` scopes. Chordlark connects to the provider (its discovery document, keys,
+token endpoint and user info) only while someone logs in, and needs HTTPS for both itself and the
+provider (plain `http://` only for `localhost`).
+
+**Songs from before.** Songs added while Chordlark used a password (or no login) go to the
+**first person who logs in** with single sign-on. Switching back to a password later shows every
+song again, whoever added it. To see who has which songs, or to give one person's songs to
+another:
+
+```bash
+chordlark users
+```
+
+```bash
+chordlark move-songs alice@example.com --to bob@example.com
+```
+
+(`local` stands for the songs nobody has taken over yet.) In Docker or Kubernetes, run these with
+`docker compose exec chordlark …` or `kubectl exec deploy/chordlark -- …`.
+
+Logging out ends the Chordlark session, not the one at the provider: logging in again may not ask
+for a password. A session lasts 30 days; removing someone at the provider stops new logins but
+not a session they already have. To end every session at once, stop Chordlark and delete the
+rows of the `sessions` table in `chordlark.db`.
+
+To try it without a provider, `scripts/fake_idp.py` is a stand-in that lets anyone log in as
+anyone (for testing only); its docstring says how to run the two together.
 
 ## Songs
 

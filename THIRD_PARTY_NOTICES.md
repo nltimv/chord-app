@@ -45,6 +45,8 @@ The exact download URLs (pinned to commits) and checksums are in
 | uvicorn, httptools, uvloop, watchfiles, websockets, python-dotenv, pyyaml, h11, anyio, click | BSD-3-Clause / MIT / Apache-2.0 |
 | python-multipart | Apache-2.0 |
 | argon2-cffi, argon2-cffi-bindings | MIT |
+| PyJWT | MIT |
+| cryptography | Apache-2.0 OR BSD-3-Clause |
 | cffi, pycparser | MIT-0 / BSD-3-Clause |
 | requests, urllib3, idna, charset-normalizer | Apache-2.0 / MIT / BSD-3-Clause |
 | certifi | **MPL-2.0** (see below) |

@@ -15,11 +15,31 @@
     "auth": {
       "type": "object",
       "properties": {
-        "mode": { "enum": ["password", "none"] },
+        "mode": { "enum": ["password", "oidc", "none"] },
         "password": { "type": "string" },
         "existingSecret": { "type": "string" },
         "existingSecretKey": { "type": "string", "minLength": 1 },
-        "behindLoginProxy": { "type": "boolean" }
+        "behindLoginProxy": { "type": "boolean" },
+        "oidc": {
+          "type": "object",
+          "properties": {
+            "issuer": { "type": "string" },
+            "clientId": { "type": "string" },
+            "clientSecret": { "type": "string" },
+            "existingSecret": { "type": "string" },
+            "existingSecretKey": { "type": "string", "minLength": 1 },
+            "publicUrl": { "type": "string" },
+            "providerName": { "type": "string", "maxLength": 40 },
+            "scopes": { "type": "string", "pattern": "(^|\\s)openid(\\s|$)" },
+            "allowedEmails": {
+              "type": "array",
+              "items": { "type": "string", "pattern": "^[^@,\\s]*@[^@,\\s]+$" }
+            },
+            "allowedGroups": { "type": "array", "items": { "type": "string", "pattern": "^[^,]+$" } },
+            "groupsClaim": { "type": "string", "minLength": 1 },
+            "trustUnverifiedEmails": { "type": "boolean" }
+          }
+        }
       },
       "required": ["mode"]
     },
@@ -82,6 +102,8 @@
         "ingressFrom": { "type": "array" },
         "youtubeEgress": { "type": "boolean" },
         "youtubeEgressTo": { "type": "array" },
+        "oidcEgress": { "type": "boolean" },
+        "oidcEgressTo": { "type": "array" },
         "extraEgress": { "type": "array" }
       }
     },

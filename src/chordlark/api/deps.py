@@ -8,13 +8,15 @@ from ..auth import Auth
 from ..config import Settings
 from ..db import Database
 from ..jobs import JobManager
+from ..users import User
 from ..youtube import Importer
 
 
-def require_user(request: Request) -> None:
-    """Every API route except login and health: logged in, and CSRF-checked if it changes state."""
+def require_user(request: Request) -> User:
+    """Every API route except login and health: logged in, and CSRF-checked if it changes state.
+    Returns who is signed in (``user.owner`` limits the songs they can reach)."""
     auth: Auth = request.app.state.auth
-    auth.check(request)
+    return auth.check(request)
 
 
 def settings(request: Request) -> Settings:

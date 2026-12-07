@@ -38,6 +38,17 @@ refused --set auth.password=short
 refused --set config.secureCookies=yes
 refused --set ingress.enabled=true --set 'ingress.hosts[0].host=a.example' \
   --set 'ingress.hosts[0].paths[0].path=/chords' --set 'ingress.hosts[0].paths[0].pathType=Prefix'
+# Single sign-on: needs the provider's issuer and client, over HTTPS, and Chordlark on HTTPS.
+refused --set auth.mode=oidc
+refused --set auth.mode=oidc --set auth.oidc.issuer=http://id.example --set auth.oidc.clientId=c \
+  --set auth.oidc.publicUrl=https://chords.example
+refused --set auth.mode=oidc --set auth.oidc.issuer=https://id.example --set auth.oidc.clientId=c
+refused --set auth.mode=oidc --set auth.oidc.issuer=https://id.example --set auth.oidc.clientId=c \
+  --set ingress.enabled=true --set 'ingress.hosts[0].host=a.example' \
+  --set 'ingress.hosts[0].paths[0].path=/' --set 'ingress.hosts[0].paths[0].pathType=Prefix'
+refused --set auth.mode=oidc --set auth.oidc.issuer=https://id.example --set auth.oidc.clientId=c \
+  --set auth.oidc.publicUrl=https://chords.example --set auth.oidc.scopes=email
+refused --set auth.mode=sso
 # A released chart (version and appVersion 1.2.3+42, see scripts/release_version.sh) deploys the
 # image of its own build, tagged 1.2.3_42, and its labels stay valid label values.
 echo "== released chart"

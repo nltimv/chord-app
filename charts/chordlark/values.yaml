@@ -17,7 +17,10 @@ nameOverride: ""
 fullnameOverride: ""
 
 auth:
-  # "password": everyone logs in with one password.
+  # "password": everyone logs in with one password and shares one library.
+  # "oidc": single sign-on with an OpenID Connect provider (such as Authentik, Keycloak,
+  # Authelia, Google or Microsoft Entra ID): each person logs in with their own account and has
+  # their own songs. Set auth.oidc below.
   # "none": no login at all. Only allowed with behindLoginProxy: true, for a proxy in front
   # (such as oauth2-proxy) that asks for a login itself.
   mode: password
@@ -29,6 +32,31 @@ auth:
   existingSecret: ""
   existingSecretKey: app-password
   behindLoginProxy: false
+  oidc:
+    # The provider's issuer URL; its discovery document is <issuer>/.well-known/openid-configuration.
+    issuer: ""
+    clientId: ""
+    # The client secret. Leave empty to use existingSecret, or for a public client (PKCE only).
+    clientSecret: ""
+    existingSecret: ""
+    existingSecretKey: oidc-client-secret
+    # Where people open Chordlark, such as https://chords.example.com. Empty: the first ingress
+    # host (it must have TLS). Register <publicUrl>/api/auth/callback as a redirect URI at the
+    # provider.
+    publicUrl: ""
+    # Shown on the button: "Log in with <providerName>". Empty: "Log in".
+    providerName: ""
+    scopes: openid email profile
+    # Who may use Chordlark. Both empty: everyone the provider lets log in to this client, so
+    # limit it there or here. Addresses, or "@example.com" for a whole domain; only addresses
+    # the provider says are verified count.
+    allowedEmails: []
+    allowedGroups: []
+    # The claim that lists a person's groups (Keycloak needs a "groups" mapper for it).
+    groupsClaim: groups
+    # Let addresses the provider doesn't mark as verified count for allowedEmails (some
+    # providers, such as Microsoft Entra ID, don't send email_verified).
+    trustUnverifiedEmails: false
 
 config:
   # Largest upload in MB. With an ingress, allow request bodies at least this big there too.
@@ -98,7 +126,7 @@ ingress:
 
 networkPolicy:
   # Restrict who can reach the pod, and stop it from making any outbound connection (Chordlark
-  # needs none, unless YouTube import is on).
+  # needs none, unless YouTube import or single sign-on is on).
   enabled: false
   # Sources allowed to connect (NetworkPolicy "from" entries), for example your ingress
   # controller. Empty: any pod in the cluster. The chart's own test pod is always allowed.
@@ -110,6 +138,10 @@ networkPolicy:
   youtubeEgress: true
   # Destinations for that HTTPS traffic (NetworkPolicy "to" entries). Empty: anywhere.
   youtubeEgressTo: []
+  # With auth.mode=oidc, allow DNS and HTTPS to the provider (only while someone logs in).
+  # Narrow it with oidcEgressTo, for example to your provider's namespace or address.
+  oidcEgress: true
+  oidcEgressTo: []
   # More egress rules, added as they are.
   extraEgress: []
 

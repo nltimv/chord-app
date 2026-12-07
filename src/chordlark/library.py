@@ -42,6 +42,7 @@ def ingest(
     *,
     title: str,
     original_filename: str | None,
+    owner_id: str,
     source: str = "upload",
     source_url: str | None = None,
     keep_video: bool | None = None,
@@ -77,6 +78,7 @@ def ingest(
             video_dropped=stored.video_dropped,
             source=source,
             source_url=source_url,
+            owner_id=owner_id,
         )
     except BaseException:
         shutil.rmtree(song_dir, ignore_errors=True)

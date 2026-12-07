@@ -6,7 +6,9 @@ Everything Chordlark knows is in its data folder (`DATA_DIR`, the `chordlark-dat
 Docker):
 
 - `chordlark.db` (SQLite): song titles, lengths, the original file name, analysis results and
-  timings, your edited chords, login sessions, and the Argon2 hash of the password.
+  timings, your edited chords, login sessions, and the Argon2 hash of the password. With single
+  sign-on, also each user's id at the provider, email address and name, as the provider sends
+  them.
 - `media/<song>/`: the sound of each song as AAC (`audio.m4a`), and for videos the video copied
   into an MP4 or WebM file. Metadata (artist, album, cover art, GPS tags, chapters) is removed when
   a song is added. The uploaded file itself is deleted once these copies are made.
@@ -21,8 +23,10 @@ the view settings (transpose, capo, simple chords, instrument, view) in its loca
 - **Models are downloaded when the image is built**, each checked against a SHA-256 pinned in the
   source. The running app never downloads anything. CI checks this by running the image with
   `--network none`.
-- **The one exception is the experimental YouTube import**, off by default. When it is on and you
-  import a video, the container connects to YouTube. See [youtube-import.md](youtube-import.md).
+- **The exceptions are single sign-on and the experimental YouTube import**, both off by
+  default. With single sign-on, the server connects to your provider while someone logs in (its
+  discovery document, signing keys, token endpoint and user info). With YouTube import on and a
+  video imported, the container connects to YouTube. See [youtube-import.md](youtube-import.md).
 
 ## Logging in
 
@@ -34,7 +38,28 @@ the view settings (transpose, capo, simple chords, instrument, view) in its loca
 - `AUTH=none` is only allowed on `127.0.0.1`, or behind a proxy that asks for a login
   (`I_HAVE_A_PROXY=true`).
 
-There is one password and no user accounts: everyone who logs in sees the same library.
+With a password there are no user accounts: everyone who logs in sees the same library.
+
+### Single sign-on
+
+With `AUTH=oidc` (see [configuration.md](configuration.md#single-sign-on-authoidc)):
+
+- Logging in uses the authorization code flow with PKCE. The `state`, `nonce` and PKCE verifier
+  stay in a short-lived `HttpOnly` cookie in the browser that started; a code opened in any other
+  browser signs nobody in, and a code works once.
+- The ID token's signature is checked with the provider's published keys (asymmetric
+  algorithms only: never `none`, never a shared secret), as are its issuer, audience, expiry and
+  nonce.
+- The allowlists (`OIDC_ALLOWED_EMAILS`, `OIDC_ALLOWED_GROUPS`) only count email addresses the
+  provider says are verified, unless told otherwise.
+- When logging in fails, the page says only whether it was refused, expired or failed; the
+  details (which may quote the provider) go to the server log.
+- **Each user only reaches their own songs**: every request for a song, its audio or video, its
+  analyses, chords, edits, exports and imports checks the owner, and someone else's song reads
+  as missing. A test walks every such route to keep it that way.
+- What users share: the analysis queue (you see how many songs are ahead of yours, not whose),
+  the time estimates, and the server's CPU. Whoever runs the server can read every user's songs
+  in the data folder.
 
 ## Uploaded files are treated as untrusted
 

@@ -22,6 +22,9 @@ from .routes import analyses, chords, imports, session, songs
 
 log = logging.getLogger("chordlark")
 
+# Every API route, under /api (tests walk these to check that users can't reach each other's songs).
+API_ROUTERS = (session.router, songs.router, analyses.router, chords.router, imports.router)
+
 CSP = "; ".join(
     [
         "default-src 'self'",
@@ -160,7 +163,7 @@ def create_app(settings: Settings, host: str | None = None, start_jobs: bool = T
     def health():
         return {"status": "ok", "analyzer": settings.analyzer}
 
-    for r in (session.router, songs.router, analyses.router, chords.router, imports.router):
+    for r in API_ROUTERS:
         app.include_router(r, prefix="/api")
 
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"])

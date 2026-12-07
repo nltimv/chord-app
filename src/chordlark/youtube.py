@@ -160,15 +160,15 @@ class Importer:
     def enabled(self) -> bool:
         return self.settings.youtube_import and yt_dlp_available()
 
-    def start(self, url: str, keep_video: bool) -> str:
+    def start(self, url: str, keep_video: bool, owner_id: str) -> str:
         vid = video_id(url)
         iid = models.new_id()
         self.db.execute(
-            "INSERT INTO imports (id, url, state, progress, keep_video, created_at) "
-            "VALUES (?, ?, 'queued', 0, ?, ?)",
-            (iid, canonical_url(vid), int(keep_video), now()),
+            "INSERT INTO imports (id, url, state, progress, keep_video, created_at, owner_id) "
+            "VALUES (?, ?, 'queued', 0, ?, ?, ?)",
+            (iid, canonical_url(vid), int(keep_video), now(), owner_id),
         )
-        self._pool.submit(self._run, iid, vid, keep_video)
+        self._pool.submit(self._run, iid, vid, keep_video, owner_id)
         return iid
 
     def recover(self) -> None:
@@ -182,7 +182,7 @@ class Importer:
         sets = ", ".join(f"{k} = ?" for k in fields)
         self.db.execute(f"UPDATE imports SET {sets} WHERE id = ?", (*fields.values(), iid))
 
-    def _run(self, iid: str, vid: str, keep_video: bool) -> None:
+    def _run(self, iid: str, vid: str, keep_video: bool, owner_id: str) -> None:
         tmp = Path(tempfile.mkdtemp(dir=self.settings.data_dir / "tmp", prefix="yt-"))
         try:
             self._set(iid, state="running", progress=0.0)
@@ -192,7 +192,7 @@ class Importer:
             song_id = library.ingest(
                 self.settings, self.db, Path(info["_file"]), title=title,
                 original_filename=None, source="youtube", source_url=canonical_url(vid),
-                keep_video=keep_video and self.settings.keep_video,
+                keep_video=keep_video and self.settings.keep_video, owner_id=owner_id,
             )  # fmt: skip
             self._set(iid, state="done", progress=1.0, song_id=song_id, finished_at=now())
         except ImportError_ as e:
@@ -205,9 +205,9 @@ class Importer:
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def get(self, iid: str) -> dict:
+    def get(self, iid: str, *, owner: str | None) -> dict:
         row = self.db.one("SELECT * FROM imports WHERE id = ?", (iid,))
-        if row is None:
+        if row is None or (owner is not None and row["owner_id"] != owner):
             raise models.NotFound("No import with this id.")
         return {k: row[k] for k in ("id", "url", "state", "progress", "error", "song_id",
                                     "created_at", "finished_at")}  # fmt: skip

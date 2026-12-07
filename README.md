@@ -28,6 +28,9 @@ them quick: click a chord to see what else it might be, pick the right one, save
 - **Fix chords**: the model's alternatives first, or any root, chord type and bass note; change a
   whole chord or from a beat on; remove a change; start a new key from a beat; move the bar lines
   by a beat. Undo, save, and "Back to detected" at any time.
+- **Log in** with one password, or with **single sign-on** (OpenID Connect: Authentik, Keycloak,
+  Google, …) where everyone has their own songs (see
+  [configuration](docs/configuration.md#single-sign-on-authoidc)).
 - **Measure** how well chords are found on your own music: mark the songs whose chords you have
   checked, and `chordlark eval --library` scores them (see
   [Measuring it yourself](docs/accuracy.md#measuring-it-yourself)).
