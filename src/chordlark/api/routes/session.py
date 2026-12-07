@@ -23,10 +23,8 @@ class LoginBody(BaseModel):
 def get_session(request: Request, response: Response):
     auth = request.app.state.auth
     settings = request.app.state.settings
-    csrf = auth.ensure_csrf_cookie(request, response)
-    sess = auth.session(request)
-    if sess:
-        csrf = sess["csrf_token"]
+    sess = auth.session(request) if auth.mode != "none" else None
+    csrf = auth.csrf_token(request, response, sess)
     user = auth.user(request)
     authed = user is not None
     oidc = settings.oidc

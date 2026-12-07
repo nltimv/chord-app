@@ -149,10 +149,22 @@ class Auth:
         )  # fmt: skip
 
     def ensure_csrf_cookie(self, request: Request, response: Response) -> str:
+        """The CSRF token for someone not logged in (the login form, or AUTH=none)."""
         token = request.cookies.get(CSRF_COOKIE)
         if not token or len(token) < 20:
             token = secrets.token_urlsafe(24)
             self._set_cookie(response, request, CSRF_COOKIE, token, False, None)
+        return token
+
+    def csrf_token(self, request: Request, response: Response, sess: dict | None) -> str:
+        """The CSRF token the page should send. With a session, that is the session's own; the
+        cookie is put back to match when the browser lost or replaced it (a browser forgets
+        cookies without an expiry when it restarts, but keeps the 30-day session cookie)."""
+        if sess is None:
+            return self.ensure_csrf_cookie(request, response)
+        token = sess["csrf_token"]
+        if request.cookies.get(CSRF_COOKIE) != token:
+            self._set_cookie(response, request, CSRF_COOKIE, token, False, SESSION_DAYS * 86400)
         return token
 
     # -- sessions --
@@ -185,7 +197,9 @@ class Auth:
 
     def _start_session(self, request: Request, response: Response, user_id: str) -> None:
         token = secrets.token_urlsafe(32)
-        csrf = self.ensure_csrf_cookie(request, response)
+        # A new CSRF token for every session, kept as long as the session.
+        csrf = secrets.token_urlsafe(24)
+        self._set_cookie(response, request, CSRF_COOKIE, csrf, False, SESSION_DAYS * 86400)
         expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
         self.db.execute(
             "INSERT INTO sessions (token_hash, csrf_token, created_at, expires_at, user_id) "
@@ -263,12 +277,11 @@ class Auth:
                 raise HTTPException(401, "Please log in.")
             user = found
         if request.method not in SAFE_METHODS:
+            # With a session, its own token (kept on the server) is what counts; without one
+            # (AUTH=none), the header must repeat the cookie.
             header = request.headers.get(CSRF_HEADER, "")
-            cookie = request.cookies.get(CSRF_COOKIE, "")
-            expected = sess["csrf_token"] if sess else cookie
+            expected = sess["csrf_token"] if sess else request.cookies.get(CSRF_COOKIE, "")
             if not header or not expected or not hmac.compare_digest(header, expected):
-                raise HTTPException(403, CSRF_MESSAGE)
-            if cookie and not hmac.compare_digest(header, cookie):
                 raise HTTPException(403, CSRF_MESSAGE)
         return user
 

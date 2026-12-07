@@ -129,6 +129,17 @@ test("library search, rename and delete", async ({ page }, info) => {
   await expect(page.getByRole("link", { name: `${name} renamed` })).toBeHidden();
 });
 
+test("changes still work after the browser forgets the safety cookie", async ({ page, context }, info) => {
+  await login(page);
+  // What a browser restart does: cookies without an expiry go, the 30-day login stays.
+  await context.clearCookies({ name: "chordlark_csrf" });
+  await page.reload();
+  const name = `Restart ${info.project.name}`;
+  await page.getByTestId("file-input").setInputFiles({ name: `${name}.wav`, mimeType: "audio/wav", buffer: wav(3) });
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page.getByText("blocked for your safety")).toHaveCount(0);
+});
+
 test("a key change is shown and chords are spelled in the new key", async ({ page }, info) => {
   await login(page);
   await songWithKeyChange(page, `Key change ${info.project.name}`);
