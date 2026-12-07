@@ -82,10 +82,45 @@ def _cmd_serve(args: argparse.Namespace) -> int:
 
 
 def _cmd_eval(args: argparse.Namespace) -> int:
-    from .evaluate import evaluate_dir
+    from .analysis.mock import get_analyzer
+    from .config import Settings
+    from .evaluate import compare_variants, evaluate, folder_cases, library_cases
 
-    report = evaluate_dir(Path(args.dir), args.quality, out=sys.stderr)
-    print(json.dumps(report, indent=2))
+    settings = Settings.from_env()
+    if args.library:
+        from .db import Database
+
+        if not settings.db_path.is_file():
+            print(f"No library in {settings.data_dir} (set DATA_DIR)", file=sys.stderr)
+            return 2
+        cases = library_cases(Database(settings.db_path), settings.media_dir)
+        if not cases:
+            print("No checked songs yet. In the app, open a song whose chords you have checked "
+                  "all the way through and switch on \"I've checked every chord\".",
+                  file=sys.stderr)
+            return 1
+    elif args.dir:
+        if not Path(args.dir).is_dir():
+            print(f"No such folder: {args.dir}", file=sys.stderr)
+            return 2
+        cases = folder_cases(Path(args.dir))
+        if not cases:
+            print(f"No audio files with a .lab file of the same name in {args.dir}",
+                  file=sys.stderr)
+            return 1
+    else:
+        print("Give a folder of songs with .lab files, or --library", file=sys.stderr)
+        return 2
+    analyzer = get_analyzer(settings.analyzer, settings.models_dir, settings.analysis_threads)
+    variants = compare_variants(args.quality) if args.compare else None
+    report = evaluate(cases, analyzer, args.quality, variants, out=sys.stderr)
+    if args.json:
+        print(json.dumps({"overall": report.overall(), "songs": report.songs,
+                          "seconds": report.seconds}, indent=2))
+    else:
+        n = len(report.seconds)
+        print(f"\n{n} song{'' if n == 1 else 's'}, share of time right:")
+        print(report.table())
     return 0
 
 
@@ -133,9 +168,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8080")))
     s.set_defaults(func=_cmd_serve)
 
-    e = sub.add_parser("eval", help="dev: score songs against .lab annotations with mir_eval")
-    e.add_argument("dir")
+    e = sub.add_parser("eval", help="score the chords found for songs whose chords are known")
+    e.add_argument("dir", nargs="?",
+                   help="a folder of audio files with .lab files of the same name")
+    e.add_argument("--library", action="store_true",
+                   help="the songs marked as checked in the app (in DATA_DIR)")
     e.add_argument("--quality", choices=["fast", "standard"], default="standard")
+    e.add_argument("--compare", action="store_true",
+                   help="also score how chords were found before, and each change on its own")
+    e.add_argument("--json", action="store_true", help="print every score as JSON")
     e.set_defaults(func=_cmd_eval)
 
     f = sub.add_parser("fetch-models", help="download the model weights (build time)")

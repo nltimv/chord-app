@@ -248,4 +248,17 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await page.reload();
   await expect(marks).toHaveText(["Key C", "Key F", "Key Em"]);
   await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
+
+  // Marked as checked (for `chordlark eval --library`), it stays so; going back to the detected
+  // chords removes the mark.
+  const checked = page.getByRole("switch", { name: "I've checked every chord" });
+  await expect(checked).toHaveAttribute("aria-checked", "false");
+  await checked.click();
+  await expect(checked).toHaveAttribute("aria-checked", "true");
+  await page.reload();
+  await expect(checked).toHaveAttribute("aria-checked", "true");
+  page.once("dialog", (d) => d.accept());
+  await page.getByRole("button", { name: "Back to detected" }).click();
+  await expect(marks).toHaveText(["Key C", "Key D♭"]);
+  await expect(checked).toHaveAttribute("aria-checked", "false");
 });

@@ -279,6 +279,7 @@ class ChordsView:
     version: int
     analysis_id: str | None
     edited_analysis_id: str | None
+    checked: bool = False  # the user checked every chord of the edited sheet
 
 
 def get_chords(db: Database, song_id: str) -> ChordsView:
@@ -291,6 +292,7 @@ def get_chords(db: Database, song_id: str) -> ChordsView:
         version=edit["version"] if edit else 0,
         analysis_id=done[0] if done else None,
         edited_analysis_id=edit["analysis_id"] if edit and edit["sheet"] else None,
+        checked=bool(edit["checked"]) if edit and edit["sheet"] else False,
     )
 
 
@@ -308,10 +310,42 @@ def save_edit(db: Database, song_id: str, sheet: ChordSheet | None, if_match: in
             "INSERT INTO edits (song_id, sheet, analysis_id, version, updated_at) "
             "VALUES (?, ?, ?, ?, ?) ON CONFLICT (song_id) DO UPDATE SET sheet = excluded.sheet, "
             "analysis_id = excluded.analysis_id, version = excluded.version, "
-            "updated_at = excluded.updated_at",
+            "updated_at = excluded.updated_at, "
+            "checked = CASE WHEN excluded.sheet IS NULL THEN 0 ELSE edits.checked END",
             (song_id, dump_sheet(sheet) if sheet else None, done[0] if done else None, version,
              now()),
         )  # fmt: skip
+    return version
+
+
+def set_checked(db: Database, song_id: str, checked: bool, if_match: int) -> int:
+    """Mark (or unmark) the song's chords as checked all the way through, if the version still
+    matches. Checking chords that were never edited keeps a copy of the detected ones as the
+    edit, so finding the chords again later doesn't change what was checked."""
+    get_song_row(db, song_id)
+    done = _latest_done_sheet(db, song_id)
+    with db.transaction() as c:
+        row = c.execute("SELECT version, sheet FROM edits WHERE song_id = ?", (song_id,)).fetchone()
+        current = row["version"] if row else 0
+        if current != if_match:
+            raise Conflict("These chords were changed somewhere else. Reload to see the changes.")
+        has_edit = bool(row and row["sheet"])
+        if not has_edit and not checked:
+            return current
+        if not has_edit and not done:
+            raise Conflict("Find the chords before marking them as checked.")
+        version = current + 1
+        if has_edit:
+            c.execute("UPDATE edits SET checked = ?, version = ?, updated_at = ? WHERE song_id = ?",
+                      (int(checked), version, now(), song_id))
+        else:
+            c.execute(
+                "INSERT INTO edits (song_id, sheet, analysis_id, version, updated_at, checked) "
+                "VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT (song_id) DO UPDATE SET "
+                "sheet = excluded.sheet, analysis_id = excluded.analysis_id, "
+                "version = excluded.version, updated_at = excluded.updated_at, checked = 1",
+                (song_id, done[1], done[0], version, now()),
+            )
     return version
 
 

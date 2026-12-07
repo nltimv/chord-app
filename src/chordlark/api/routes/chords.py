@@ -7,6 +7,7 @@ from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict
 
 from ... import models
 from ...export import EXTENSIONS, MEDIA_TYPES, ExportOptions, export, safe_filename
@@ -24,6 +25,7 @@ def _view(v: models.ChordsView) -> dict:
         "version": v.version,
         "analysis_id": v.analysis_id,
         "edited_analysis_id": v.edited_analysis_id,
+        "checked": v.checked,
     }
 
 
@@ -75,6 +77,25 @@ def reset_chords(
     version = _version(if_match) if if_match is not None else view.version
     models.save_edit(db, song_id, None, version)
     return _view(models.get_chords(db, song_id))
+
+
+class CheckedBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    checked: bool
+
+
+@router.put("/songs/{song_id}/chords/checked")
+def set_checked(
+    song_id: str,
+    body: CheckedBody,
+    db=Depends(get_db),
+    if_match: Annotated[str | None, Header()] = None,
+):
+    """Mark the chords as checked all the way through (or not): ``chordlark eval --library``
+    scores the chords found against checked songs."""
+    version = models.set_checked(db, song_id, body.checked, _version(if_match))
+    return _view(models.get_chords(db, song_id)) | {"version": version}
 
 
 @router.get("/songs/{song_id}/export")

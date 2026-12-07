@@ -20,7 +20,7 @@ import { DiagramStrip, LargeDiagram } from "./Diagrams";
 import ExportMenu from "./ExportMenu";
 import { MediaView, NowPlaying, Transport } from "./Player";
 import Timeline from "./Timeline";
-import { Banner, BottomSheet, Spinner, useMediaQuery } from "./ui";
+import { Banner, BottomSheet, Spinner, Toggle, useMediaQuery } from "./ui";
 
 type Config = NonNullable<SessionInfo["config"]>;
 
@@ -167,6 +167,16 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       setUndo([]);
       setSelection(null);
       setKeySel(null);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) setConflict(true);
+      else setSaveError((e as Error).message);
+    }
+  };
+
+  const setChecked = async (checked: boolean) => {
+    if (!view) return;
+    try {
+      setView(await api.setChecked(songId, checked, view.version));
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setConflict(true);
       else setSaveError((e as Error).message);
@@ -417,13 +427,20 @@ export default function SongPage({ songId, config }: { songId: string; config: C
               These chords were changed somewhere else (maybe in another tab).
             </Banner>
           )}
-          {view.edited && !dirty && (
-            <div className="no-print flex flex-wrap items-center gap-2 text-sm text-stone-600 dark:text-stone-300">
-              <span>
-                You're seeing your edited chords.
-                {view.edited_analysis_id !== view.analysis_id && " Newer chords were found since you edited them."}
+          {!dirty && (
+            <div className="no-print flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-stone-600 dark:text-stone-300">
+              {view.edited && (
+                <span className="flex flex-wrap items-center gap-2">
+                  <span>
+                    You're seeing your edited chords.
+                    {view.edited_analysis_id !== view.analysis_id && " Newer chords were found since you edited them."}
+                  </span>
+                  <button className="btn-quiet px-2 py-1" onClick={backToDetected}>Back to detected</button>
+                </span>
+              )}
+              <span title="Checked songs are used to measure how well chords are found (see the accuracy notes).">
+                <Toggle label="I've checked every chord" checked={!!view.checked} onChange={setChecked} />
               </span>
-              <button className="btn-quiet px-2 py-1" onClick={backToDetected}>Back to detected</button>
             </div>
           )}
           {saveError && <Banner tone="error">{saveError}</Banner>}

@@ -15,7 +15,10 @@ underline, and makes fixing a chord a two-click job. Treat the result as a first
    [ChordMini](https://github.com/ptnghia-j/ChordMini) "BTC-CL" weights listens to a
    constant-Q spectrogram and gives, about every 0.09 seconds, a probability for each of 170
    chords: 12 roots × 14 types (major, minor, 7, maj7, m7, 6, m6, sus2, sus4, dim, aug, dim7, m7♭5,
-   m(maj7)), "no chord" and "unclear".
+   m(maj7)), "no chord" and "unclear". First, Chordlark measures how far the recording is tuned
+   from A = 440 Hz and lines the spectrogram up with that, so a song that is a little sharp or
+   flat is still heard on the right notes. *Standard* also runs the original BTC weights on the
+   same spectrogram and averages the two models' probabilities: they make different mistakes.
 4. **Fitting chords to the beat.** The probabilities are averaged per beat and smoothed so a chord
    only changes when the evidence is clear (a short flicker costs more than it gains). The start
    of each beat counts more than its second half, and a change on the bar line is slightly
@@ -44,9 +47,11 @@ Nothing is sent anywhere; everything runs on your CPU.
 - Major and minor chords. With **Simple chords** on (the default), most remaining errors are about
   the extras (7, sus4, and so on), which simple mode hides anyway.
 
-On generated test songs (clean synthesised chords with drums) every bar comes out right at both
-levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no public number for
-"your songs".
+On public test songs, *Standard* has the root and major/minor right about 80 % of the time on
+solo acoustic guitar recordings (GuitarSet) and about 94 % on generated full-band songs (AAM); on
+simple generated songs (clean synthesised chords with drums) every bar comes out right. See
+[phase0.md](phase0.md#accuracy-work). Your songs may do better or worse; you can
+[measure it yourself](#measuring-it-yourself).
 
 ## What tends to go wrong
 
@@ -67,7 +72,9 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
 - **Songs where the voice carries the harmony**, a cappella, heavy distortion, or dense
   orchestration.
 - **Meters other than 3 and 4**, such as 6/8 or 7/8, are shown as 3 or 4, or as plain beats.
-- **Tuning**: a song tuned noticeably away from A = 440 Hz may come out a semitone off.
+- **Tuning**: a recording tuned up to almost a quarter tone sharp or flat is corrected. A guitar
+  tuned down a half step sounds a semitone lower, and its chords are named as they sound (E♭, not
+  E). A recording whose tuning drifts is corrected by its average.
 - **Key changes** are found by key signature, so a change between a minor key and its relative
   major (A minor and C major) is not reported: both are spelled the same anyway. A section that
   leans on the IV or ♭VII chord is not reported as a change either, which means a real change by
@@ -93,6 +100,48 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
 
 ## Measuring it yourself
 
-`chordlark eval DIR` analyses every audio file in `DIR` that has a matching `.lab` file (Harte
-chord labels, as in the Isophonics and Billboard datasets) and prints the mir_eval scores (root,
-major/minor, MIREX and sevenths), weighted by duration.
+There is no public number for "your songs", but you can make one:
+
+1. Open a song, correct its chords until every one is right, and **Save**.
+2. Switch on **I've checked every chord**, just above the chords (it shows once your changes
+   are saved). If the chords found were all right, you can switch it on without changing
+   anything.
+3. Do this for a handful of songs, ideally of different kinds. Saving later changes keeps the
+   mark; **Back to detected** removes it.
+4. Run `chordlark eval --library` where the app runs, for example:
+
+   ```bash
+   docker compose exec chordlark chordlark eval --library --compare
+   ```
+
+   ```bash
+   kubectl exec deploy/chordlark -- chordlark eval --library --compare
+   ```
+
+   (With Helm, use your release's deployment name.)
+
+It analyses every checked song again (changing nothing in the library) and prints, per song and
+overall, the share of the song's time where the chord found is right:
+
+- **simple**: as shown with **Simple chords** on: major or minor, no extras, no bass note. If you
+  checked your songs with Simple chords on, this is the score that means something.
+- **majmin**: root and major or minor, the usual research measure (chords that are neither, such
+  as sus4 or dim, are left out).
+- **root**: the root only.
+- **exact**: root and chord type (7, maj7, sus4, …), without the bass note.
+- **bass**: root, chord type and bass note.
+
+With `--compare` it also shows the chords found as before tuning correction and averaging
+(**before**), with each change on its own, and as the level is now; `--quality fast` scores
+*Fast*. Two of the changes (**+ shifted**, the song also heard a semitone up and down; **+
+repeats**, repeated sections sharing their evidence) are used by no level, because they did not
+help on the test songs, but they may on yours. `--json` prints every score. It takes about as long
+as analysing the songs again (`--compare` adds a few seconds per song: the beat is found once),
+so run it when the app is quiet.
+
+Checking starts from the chords that were found, so where a chord could go either way you have
+probably kept the one you were shown. Songs analysed with an older version give its way of
+finding chords (the **before** row) a small head start.
+
+`chordlark eval DIR` does the same for a folder of audio files with a `.lab` file of the same
+name (Harte chord labels, as in the Isophonics and Billboard datasets).

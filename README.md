@@ -10,7 +10,8 @@ them quick: click a chord to see what else it might be, pick the right one, save
 ## What it does
 
 - **Library**: upload songs (audio or video), search, rename, delete.
-- **Find chords** at two levels: *Fast* for a first look, *Standard* for a steadier beat. A
+- **Find chords** at two levels: *Fast* for a first look, *Standard* for a steadier beat and two
+  chord models instead of one. Both correct for recordings that are a little sharp or flat. A
   4-minute song takes about 10 seconds on a 4-core machine (see [docs/phase0.md](docs/phase0.md)).
 - **Play along**: the current chord large, the next chord, the beat within the bar, and either a
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
@@ -27,6 +28,9 @@ them quick: click a chord to see what else it might be, pick the right one, save
 - **Fix chords**: the model's alternatives first, or any root, chord type and bass note; change a
   whole chord or from a beat on; remove a change; start a new key from a beat; move the bar lines
   by a beat. Undo, save, and "Back to detected" at any time.
+- **Measure** how well chords are found on your own music: mark the songs whose chords you have
+  checked, and `chordlark eval --library` scores them (see
+  [Measuring it yourself](docs/accuracy.md#measuring-it-yourself)).
 - **Export** a ChordPro chart, plain text or JSON, or print / save as PDF.
 - **Keyboard**: space plays or pauses, ← and → move one bar, Ctrl/⌘+Z undoes an edit.
 - **Experimental**: import from YouTube with yt-dlp (off by default; see
@@ -142,8 +146,9 @@ scripts/check_chart.sh
 server with the mock analyzer and runs at desktop and phone size. `scripts/check_chart.sh` lints and
 validates the Helm chart (it needs helm and kubeconform); `scripts/test_chart.sh IMAGE` installs it
 into a [kind](https://kind.sigs.k8s.io/) cluster (`kind create cluster --name chordlark`) and checks
-it there. `chordlark eval` scores the
-chords against `.lab` files with mir_eval.
+it there. `chordlark eval` scores the chords found against known ones: the songs you marked as
+checked in the app (`--library`) or a folder of songs with `.lab` files; see
+[Measuring it yourself](docs/accuracy.md#measuring-it-yourself).
 
 ## License
 

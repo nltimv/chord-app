@@ -99,6 +99,7 @@ export interface ChordsView {
   version: number;
   analysis_id: string | null;
   edited_analysis_id: string | null;
+  checked?: boolean; // every chord checked by hand (used to measure accuracy)
 }
 
 export interface SessionInfo {

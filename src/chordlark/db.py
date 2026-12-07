@@ -87,6 +87,10 @@ MIGRATIONS: list[str] = [
         finished_at TEXT
     );
     """,
+    # 3: songs whose chords the user checked all the way through (for chordlark eval --library)
+    """
+    ALTER TABLE edits ADD COLUMN checked INTEGER NOT NULL DEFAULT 0;
+    """,
 ]
 
 

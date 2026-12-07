@@ -1,6 +1,6 @@
 """Synthesise simple test songs with known chords and beats (numpy additive synthesis).
 
-Used by the model tests, the phase-0 measurements and ``scripts/eval.py``. Not used at runtime.
+Used by the model tests and the phase-0 measurements. Not used at runtime.
 """
 
 from __future__ import annotations
