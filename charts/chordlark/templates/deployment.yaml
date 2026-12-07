@@ -72,6 +72,35 @@ spec:
                   name: {{ include "chordlark.secretName" . }}
                   key: {{ include "chordlark.secretKey" . }}
             {{- end }}
+            {{- if eq .Values.auth.mode "oidc" }}
+            {{- with .Values.auth.oidc }}
+            - name: OIDC_ISSUER
+              value: {{ .issuer | quote }}
+            - name: OIDC_CLIENT_ID
+              value: {{ .clientId | quote }}
+            {{- if or .clientSecret .existingSecret }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "chordlark.oidcSecretName" $ }}
+                  key: {{ include "chordlark.oidcSecretKey" $ }}
+            {{- end }}
+            - name: PUBLIC_URL
+              value: {{ include "chordlark.publicUrl" $ | quote }}
+            - name: OIDC_SCOPES
+              value: {{ .scopes | quote }}
+            - name: OIDC_PROVIDER_NAME
+              value: {{ .providerName | quote }}
+            - name: OIDC_ALLOWED_EMAILS
+              value: {{ join "," .allowedEmails | quote }}
+            - name: OIDC_ALLOWED_GROUPS
+              value: {{ join "," .allowedGroups | quote }}
+            - name: OIDC_GROUPS_CLAIM
+              value: {{ .groupsClaim | quote }}
+            - name: OIDC_TRUST_UNVERIFIED_EMAILS
+              value: {{ .trustUnverifiedEmails | quote }}
+            {{- end }}
+            {{- end }}
             - name: I_HAVE_A_PROXY
               value: {{ .Values.auth.behindLoginProxy | quote }}
             - name: FORWARDED_ALLOW_IPS

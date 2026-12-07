@@ -12,6 +12,7 @@ from pydantic import BaseModel
 
 from ... import models
 from ...analysis.base import STAGE_TEXT, Stage
+from ...users import User
 from ..deps import db as get_db
 from ..deps import jobs as get_jobs
 from ..deps import require_user
@@ -25,36 +26,39 @@ class AnalysisBody(BaseModel):
 
 
 @router.post("/songs/{song_id}/analyses", status_code=202)
-def start_analysis(song_id: str, body: AnalysisBody, db=Depends(get_db), jobs=Depends(get_jobs)):
+def start_analysis(song_id: str, body: AnalysisBody, db=Depends(get_db), jobs=Depends(get_jobs),
+                   user: User = Depends(require_user)):  # fmt: skip
     if body.quality == "best":
         raise HTTPException(422, "Best quality (with instrument separation) is not available yet.")
-    aid = jobs.enqueue(song_id, body.quality)
-    return models.analysis_dict(db, models.get_analysis_row(db, aid))
+    aid = jobs.enqueue(song_id, body.quality, owner=user.owner)
+    return models.analysis_dict(db, models.get_analysis_row(db, aid, owner=user.owner))
 
 
 @router.get("/songs/{song_id}/analyses")
-def list_analyses(song_id: str, db=Depends(get_db)):
-    models.get_song_row(db, song_id)
+def list_analyses(song_id: str, db=Depends(get_db), user: User = Depends(require_user)):
+    models.get_song_row(db, song_id, owner=user.owner)
     return {"analyses": models.song_analyses(db, song_id)}
 
 
 @router.get("/analyses/{analysis_id}")
-def get_analysis(analysis_id: str, db=Depends(get_db)):
-    return models.analysis_dict(db, models.get_analysis_row(db, analysis_id))
+def get_analysis(analysis_id: str, db=Depends(get_db), user: User = Depends(require_user)):
+    return models.analysis_dict(db, models.get_analysis_row(db, analysis_id, owner=user.owner))
 
 
 @router.get("/analyses/{analysis_id}/sheet")
-def get_analysis_sheet(analysis_id: str, db=Depends(get_db)):
-    row = models.get_analysis_row(db, analysis_id)
+def get_analysis_sheet(analysis_id: str, db=Depends(get_db), user: User = Depends(require_user)):
+    row = models.get_analysis_row(db, analysis_id, owner=user.owner)
     if row["state"] != "done" or not row["sheet"]:
         raise HTTPException(409, "This analysis has no chords.")
     return json.loads(row["sheet"])
 
 
 @router.delete("/analyses/{analysis_id}")
-def cancel_analysis(analysis_id: str, db=Depends(get_db), jobs=Depends(get_jobs)):
+def cancel_analysis(analysis_id: str, db=Depends(get_db), jobs=Depends(get_jobs),
+                    user: User = Depends(require_user)):  # fmt: skip
+    models.get_analysis_row(db, analysis_id, owner=user.owner)
     jobs.cancel(analysis_id)
-    return models.analysis_dict(db, models.get_analysis_row(db, analysis_id))
+    return models.analysis_dict(db, models.get_analysis_row(db, analysis_id, owner=user.owner))
 
 
 def _sse(event: str, data: dict) -> bytes:
@@ -63,14 +67,14 @@ def _sse(event: str, data: dict) -> bytes:
 
 @router.get("/analyses/{analysis_id}/events")
 async def analysis_events(analysis_id: str, request: Request, db=Depends(get_db),
-                          jobs=Depends(get_jobs)):  # fmt: skip
-    models.get_analysis_row(db, analysis_id)
+                          jobs=Depends(get_jobs), user: User = Depends(require_user)):  # fmt: skip
+    models.get_analysis_row(db, analysis_id, owner=user.owner)
     queue = jobs.events.subscribe(analysis_id)
 
     async def stream():
         try:
             # Start with the current state, so a late subscriber misses nothing.
-            row = models.get_analysis_row(db, analysis_id)
+            row = models.get_analysis_row(db, analysis_id, owner=None)
             state = row["state"]
             if state in ("done", "failed", "cancelled"):
                 data = {"state": state}
@@ -91,7 +95,7 @@ async def analysis_events(analysis_id: str, request: Request, db=Depends(get_db)
                     event, data = await asyncio.wait_for(queue.get(), KEEPALIVE_S)
                 except TimeoutError:
                     # Also re-check the row, in case an event was missed.
-                    row = models.get_analysis_row(db, analysis_id)
+                    row = models.get_analysis_row(db, analysis_id, owner=None)
                     if row["state"] in ("done", "failed", "cancelled"):
                         data = {"state": row["state"]}
                         if row["error"]:

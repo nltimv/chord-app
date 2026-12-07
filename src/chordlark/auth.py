@@ -1,14 +1,17 @@
-"""Login: one password, a session cookie, CSRF protection and a login rate limit (plan §7.6).
+"""Login: one password, or single sign-on; a session cookie, CSRF protection and a login rate
+limit (plan §7.6).
 
-With AUTH=none there is no login (for running behind a proxy that authenticates), but the CSRF
-check still applies.
+With AUTH=password everyone who knows the password is the one built-in user. With AUTH=oidc each
+person signs in at an OpenID Connect provider and has their own songs (see oidc.py and
+users.py). With AUTH=none there is no login (for running behind a proxy that authenticates), but
+the CSRF check still applies.
 """
 
 from __future__ import annotations
 
 import hashlib
 import hmac
-import ipaddress
+import logging
 import secrets
 import threading
 import time
@@ -19,11 +22,17 @@ from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 from fastapi import HTTPException, Request, Response
 
-from .config import ConfigError, Settings
+from .config import ConfigError, Settings, is_loopback
 from .db import Database, now
+from .oidc import OidcClient, Pending, SignInError, allowed
+from .users import LOCAL, LOCAL_ID, User, get_user, sign_in
+
+log = logging.getLogger("chordlark")
 
 SESSION_COOKIE = "chordlark_session"
 CSRF_COOKIE = "chordlark_csrf"
+SIGN_IN_COOKIE = "chordlark_sign_in"  # the secrets of a single sign-on on its way
+SIGN_IN_PATH = "/api/auth"
 CSRF_HEADER = "x-csrf-token"
 SESSION_DAYS = 30
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -34,17 +43,6 @@ _hasher = PasswordHasher()
 
 def _hash_token(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
-
-
-def is_loopback(host: str | None) -> bool:
-    if not host:
-        return True
-    if host == "localhost":
-        return True
-    try:
-        return ipaddress.ip_address(host.strip("[]")).is_loopback
-    except ValueError:
-        return False
 
 
 class RateLimiter:
@@ -94,8 +92,21 @@ class Auth:
         self.db = db
         self.mode = settings.auth
         self.limiter = RateLimiter()
+        self.oidc: OidcClient | None = None
         if self.mode == "password":
             self._init_password()
+            # Sessions from single sign-on are not valid with a password, and the other way round.
+            self.db.execute("DELETE FROM sessions WHERE user_id != ?", (LOCAL_ID,))
+        elif self.mode == "oidc":
+            assert settings.oidc is not None
+            self.oidc = OidcClient(settings.oidc)
+            self.db.execute("DELETE FROM sessions WHERE user_id = ?", (LOCAL_ID,))
+            if not settings.oidc.allowed_emails and not settings.oidc.allowed_groups:
+                log.warning(
+                    "Anyone who can sign in at %s can use Chordlark. Set OIDC_ALLOWED_EMAILS or "
+                    "OIDC_ALLOWED_GROUPS, or limit who may use the app at the provider.",
+                    settings.oidc.issuer,
+                )
 
     def _init_password(self) -> None:
         """Store APP_PASSWORD as an argon2 hash; the plain password is never stored."""
@@ -156,8 +167,34 @@ class Auth:
         )
         return dict(row) if row else None
 
+    def user(self, request: Request) -> User | None:
+        """Who is signed in, if anyone."""
+        if self.mode == "none":
+            return LOCAL
+        return self._user_of(self.session(request))
+
+    def _user_of(self, sess: dict | None) -> User | None:
+        if sess is None:
+            return None
+        if self.mode == "password":
+            return LOCAL if sess["user_id"] == LOCAL_ID else None
+        return get_user(self.db, sess["user_id"]) if sess["user_id"] != LOCAL_ID else None
+
     def is_authenticated(self, request: Request) -> bool:
-        return self.mode == "none" or self.session(request) is not None
+        return self.user(request) is not None
+
+    def _start_session(self, request: Request, response: Response, user_id: str) -> None:
+        token = secrets.token_urlsafe(32)
+        csrf = self.ensure_csrf_cookie(request, response)
+        expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
+        self.db.execute(
+            "INSERT INTO sessions (token_hash, csrf_token, created_at, expires_at, user_id) "
+            "VALUES (?, ?, ?, ?, ?)",
+            (_hash_token(token), csrf, now(),
+             expires.isoformat(timespec="milliseconds").replace("+00:00", "Z"), user_id),
+        )  # fmt: skip
+        self.db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now(),))
+        self._set_cookie(response, request, SESSION_COOKIE, token, True, SESSION_DAYS * 86400)
 
     def login(self, request: Request, response: Response, password: str) -> None:
         client = request.client.host if request.client else "unknown"
@@ -168,17 +205,43 @@ class Auth:
             self.limiter.fail(client)
             raise HTTPException(401, "That password is not right.")
         self.limiter.reset(client)
-        token = secrets.token_urlsafe(32)
-        csrf = self.ensure_csrf_cookie(request, response)
-        expires = datetime.now(UTC) + timedelta(days=SESSION_DAYS)
-        self.db.execute(
-            "INSERT INTO sessions (token_hash, csrf_token, created_at, expires_at) "
-            "VALUES (?, ?, ?, ?)",
-            (_hash_token(token), csrf, now(),
-             expires.isoformat(timespec="milliseconds").replace("+00:00", "Z")),
-        )  # fmt: skip
-        self.db.execute("DELETE FROM sessions WHERE expires_at <= ?", (now(),))
-        self._set_cookie(response, request, SESSION_COOKIE, token, True, SESSION_DAYS * 86400)
+        self._start_session(request, response, LOCAL_ID)
+
+    # -- single sign-on --
+
+    def start_sign_in(self, request: Request, response: Response) -> str:
+        """Where to send the browser to sign in; remembers the sign-in's secrets in a cookie."""
+        assert self.oidc is not None
+        pending = Pending.new()
+        url = self.oidc.authorize_url(pending)
+        response.set_cookie(SIGN_IN_COOKIE, pending.cookie(), max_age=600, httponly=True,
+                            samesite="lax", secure=self._secure(request), path=SIGN_IN_PATH)
+        return url
+
+    @staticmethod
+    def log_sign_in_error(e: SignInError) -> None:
+        log.warning("single sign-on failed (%s): %s", e.code, e)
+
+    def finish_sign_in(self, request: Request, response: Response) -> str | None:
+        """Finish a sign-in the provider sent the browser back from. Returns None when signed
+        in, or why not: denied (not allowed, or said no at the provider), expired or failed."""
+        assert self.oidc is not None and self.settings.oidc is not None
+        response.delete_cookie(SIGN_IN_COOKIE, path=SIGN_IN_PATH)
+        pending = Pending.from_cookie(request.cookies.get(SIGN_IN_COOKIE))
+        params = {k: v[:4000] for k, v in request.query_params.items()}
+        try:
+            who = self.oidc.finish(pending, params)
+        except SignInError as e:
+            self.log_sign_in_error(e)
+            return e.code
+        if not allowed(self.settings.oidc, who):
+            log.warning("single sign-on: %s (%s) is not on the allowlist%s", who.email or "-",
+                        who.subject, "" if who.email_verified or not who.email
+                        else "; the provider did not say the email address is verified")
+            return "denied"
+        user = sign_in(self.db, who.issuer, who.subject, who.email, who.name)
+        self._start_session(request, response, user.id)
+        return None
 
     def logout(self, request: Request, response: Response) -> None:
         token = request.cookies.get(SESSION_COOKIE)
@@ -188,13 +251,17 @@ class Auth:
 
     # -- checks for every API request --
 
-    def check(self, request: Request) -> None:
-        """401 if not logged in; 403 if a state-changing request lacks the CSRF token."""
+    def check(self, request: Request) -> User:
+        """Who is signed in. 401 if nobody; 403 if a state-changing request lacks the CSRF
+        token."""
         sess = None
-        if self.mode == "password":
+        user = LOCAL
+        if self.mode != "none":
             sess = self.session(request)
-            if sess is None:
+            found = self._user_of(sess)
+            if sess is None or found is None:
                 raise HTTPException(401, "Please log in.")
+            user = found
         if request.method not in SAFE_METHODS:
             header = request.headers.get(CSRF_HEADER, "")
             cookie = request.cookies.get(CSRF_COOKIE, "")
@@ -203,6 +270,7 @@ class Auth:
                 raise HTTPException(403, CSRF_MESSAGE)
             if cookie and not hmac.compare_digest(header, cookie):
                 raise HTTPException(403, CSRF_MESSAGE)
+        return user
 
 
 def check_bind(settings: Settings, host: str | None) -> None:

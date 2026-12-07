@@ -31,7 +31,7 @@ export default function App() {
       </Centered>
     );
   if (!session) return <Centered><Logo /></Centered>;
-  if (!session.authenticated) return <Login onLogin={setSession} />;
+  if (!session.authenticated) return <Login session={session} onLogin={setSession} />;
 
   const songMatch = /^\/songs\/([^/]+)\/?$/.exec(path);
   return (
@@ -41,17 +41,25 @@ export default function App() {
           <Link href="/" className="flex items-center gap-2 font-semibold tracking-tight">
             <Logo />
           </Link>
-          {session.auth === "password" && (
-            <button
-              className="btn-quiet"
-              onClick={async () => {
-                await api.logout().catch(() => undefined);
-                navigate("/", true);
-                setSession({ ...session, authenticated: false });
-              }}
-            >
-              Log out
-            </button>
+          {session.auth !== "none" && (
+            <div className="flex min-w-0 items-center gap-2">
+              {session.user && (
+                <span className="truncate text-sm text-stone-600 dark:text-stone-300" title={session.user.email ?? undefined}
+                  data-testid="signed-in-as">
+                  {session.user.name || session.user.email}
+                </span>
+              )}
+              <button
+                className="btn-quiet shrink-0"
+                onClick={async () => {
+                  await api.logout().catch(() => undefined);
+                  navigate("/", true);
+                  setSession({ ...session, authenticated: false, user: null });
+                }}
+              >
+                Log out
+              </button>
+            </div>
           )}
         </div>
       </header>

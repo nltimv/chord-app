@@ -124,6 +124,53 @@ def _cmd_eval(args: argparse.Namespace) -> int:
     return 0
 
 
+def _library_db():
+    from .config import Settings
+    from .db import Database
+
+    settings = Settings.from_env()
+    if not settings.db_path.is_file():
+        print(f"No library in {settings.data_dir} (set DATA_DIR)", file=sys.stderr)
+        return None
+    return Database(settings.db_path)
+
+
+def _cmd_users(args: argparse.Namespace) -> int:
+    from .users import list_users
+
+    db = _library_db()
+    if db is None:
+        return 2
+    rows = list_users(db)
+    if args.json:
+        print(json.dumps(rows, indent=2))
+        return 0
+    for r in rows:
+        who = ("(songs from before single sign-on, or with a password)" if r["id"] == "local"
+               else f"{r['email'] or '-'}  {r['name'] or ''}".rstrip())
+        print(f"{r['id']:<14} {r['songs']:>5} songs  {who}")
+    return 0
+
+
+def _cmd_move_songs(args: argparse.Namespace) -> int:
+    from .users import find_user, move_songs
+
+    db = _library_db()
+    if db is None:
+        return 2
+    try:
+        src, dst = find_user(db, args.source), find_user(db, args.to)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    if src == dst:
+        print("That is the same user.", file=sys.stderr)
+        return 1
+    n = move_songs(db, src, dst)
+    print(f"Moved {n} song{'' if n == 1 else 's'} from {args.source} to {args.to}.")
+    return 0
+
+
 def _cmd_fetch_models(args: argparse.Namespace) -> int:
     from .analysis.weights import fetch
     from .config import default_models_dir
@@ -178,6 +225,16 @@ def build_parser() -> argparse.ArgumentParser:
                    help="also score how chords were found before, and each change on its own")
     e.add_argument("--json", action="store_true", help="print every score as JSON")
     e.set_defaults(func=_cmd_eval)
+
+    u = sub.add_parser("users", help="list the users (single sign-on) and their songs")
+    u.add_argument("--json", action="store_true")
+    u.set_defaults(func=_cmd_users)
+
+    m = sub.add_parser("move-songs", help="give all of one user's songs to another")
+    m.add_argument("source", metavar="FROM", help="email address or user id (local: the songs "
+                   "from before single sign-on)")
+    m.add_argument("--to", required=True, help="email address or user id")
+    m.set_defaults(func=_cmd_move_songs)
 
     f = sub.add_parser("fetch-models", help="download the model weights (build time)")
     f.add_argument("--dir")

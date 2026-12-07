@@ -104,8 +104,11 @@ export interface ChordsView {
 
 export interface SessionInfo {
   authenticated: boolean;
-  auth: "password" | "none";
+  auth: "password" | "none" | "oidc";
   csrf_token: string;
+  /** Single sign-on: who is signed in, and the provider's name for the log-in button. */
+  user?: { name: string | null; email: string | null } | null;
+  provider_name?: string | null;
   config: {
     max_upload_mb: number;
     max_song_minutes: number;

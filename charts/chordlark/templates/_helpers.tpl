@@ -85,6 +85,27 @@ app-password
 {{- end }}
 
 {{/* Stop early, with a plain message, on settings the app would refuse to start with. */}}
+{{/* Single sign-on: where people open Chordlark (auth.oidc.publicUrl, else the first ingress host). */}}
+{{- define "chordlark.publicUrl" -}}
+{{- if .Values.auth.oidc.publicUrl }}
+{{- trimSuffix "/" .Values.auth.oidc.publicUrl }}
+{{- else if and .Values.ingress.enabled .Values.ingress.hosts }}
+{{- printf "%s://%s" (ternary "https" "http" (not (empty .Values.ingress.tls))) (first .Values.ingress.hosts).host }}
+{{- end }}
+{{- end }}
+
+{{- define "chordlark.oidcSecretName" -}}
+{{- default (include "chordlark.fullname" .) .Values.auth.oidc.existingSecret }}
+{{- end }}
+
+{{- define "chordlark.oidcSecretKey" -}}
+{{- if .Values.auth.oidc.existingSecret }}
+{{- .Values.auth.oidc.existingSecretKey }}
+{{- else -}}
+oidc-client-secret
+{{- end }}
+{{- end }}
+
 {{- define "chordlark.validate" -}}
 {{- if and (eq .Values.auth.mode "none") (not .Values.auth.behindLoginProxy) }}
 {{- fail "auth.mode=none lets anyone who can reach Chordlark use it. Set auth.behindLoginProxy=true only if a proxy in front asks for a login; otherwise use auth.mode=password." }}
@@ -100,5 +121,19 @@ app-password
 {{- end }}
 {{- if and (eq .Values.auth.mode "password") .Values.auth.password (lt (len .Values.auth.password) 8) }}
 {{- fail "auth.password must be at least 8 characters long." }}
+{{- end }}
+{{- if not (has .Values.auth.mode (list "password" "oidc" "none")) }}
+{{- fail (printf "auth.mode must be password, oidc or none, not %q." .Values.auth.mode) }}
+{{- end }}
+{{- if eq .Values.auth.mode "oidc" }}
+{{- if or (not .Values.auth.oidc.issuer) (not .Values.auth.oidc.clientId) }}
+{{- fail "auth.mode=oidc needs auth.oidc.issuer and auth.oidc.clientId." }}
+{{- end }}
+{{- if not (hasPrefix "https://" .Values.auth.oidc.issuer) }}
+{{- fail "auth.oidc.issuer must be an https:// URL." }}
+{{- end }}
+{{- if not (hasPrefix "https://" (include "chordlark.publicUrl" .)) }}
+{{- fail "auth.mode=oidc needs Chordlark on HTTPS: set auth.oidc.publicUrl (https://...), or an ingress with tls." }}
+{{- end }}
 {{- end }}
 {{- end }}

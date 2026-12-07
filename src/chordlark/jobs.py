@@ -212,8 +212,8 @@ class JobManager:
 
     # -- API --
 
-    def enqueue(self, song_id: str, quality: str) -> str:
-        aid = models.queue_analysis(self.db, song_id, quality)
+    def enqueue(self, song_id: str, quality: str, *, owner: str | None) -> str:
+        aid = models.queue_analysis(self.db, song_id, quality, owner=owner)
         self.notify()
         return aid
 

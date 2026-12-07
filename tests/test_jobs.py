@@ -15,7 +15,7 @@ def add_song(db, media_dir, src, name="audio.m4a"):
     (media_dir / sid / name).write_bytes(src.read_bytes())
     models.create_song(db, song_id=sid, title="t", original_filename=None, kind="audio",
                        media_path=f"{sid}/{name}", audio_path=f"{sid}/{name}", duration_s=3.0,
-                       size=1, video_dropped=False)
+                       size=1, video_dropped=False, owner_id="local")
     return sid
 
 
@@ -39,7 +39,7 @@ def env(tmp_path, media_files):
 def wait_state(db, aid, states=("done", "failed", "cancelled"), timeout=30):
     t0 = time.time()
     while time.time() - t0 < timeout:
-        row = models.get_analysis_row(db, aid)
+        row = models.get_analysis_row(db, aid, owner=None)
         if row["state"] in states:
             return row
         time.sleep(0.05)
@@ -49,7 +49,7 @@ def wait_state(db, aid, states=("done", "failed", "cancelled"), timeout=30):
 def test_queue_order(env):
     db, media_dir, src, manager = env
     m = manager()
-    ids = [m.enqueue(add_song(db, media_dir, src), "fast") for _ in range(3)]
+    ids = [m.enqueue(add_song(db, media_dir, src), "fast", owner=None) for _ in range(3)]
     m.start()
     rows = [wait_state(db, a) for a in ids]
     assert all(r["state"] == "done" for r in rows)
@@ -61,7 +61,7 @@ def test_queue_order(env):
 def test_restart_recovery(env):
     db, media_dir, src, manager = env
     sid = add_song(db, media_dir, src)
-    aid = models.queue_analysis(db, sid, "fast")
+    aid = models.queue_analysis(db, sid, "fast", owner=None)
     db.execute("UPDATE analyses SET state = 'running', stage = 'beats' WHERE id = ?", (aid,))
     m = manager()
     m.start()  # a 'running' row from before the restart goes back to the queue and runs
@@ -71,12 +71,12 @@ def test_restart_recovery(env):
 def test_cancel_queued(env):
     db, media_dir, src, manager = env
     m = manager()
-    aid = m.enqueue(add_song(db, media_dir, src), "fast")
+    aid = m.enqueue(add_song(db, media_dir, src), "fast", owner=None)
     assert m.cancel(aid) is True
-    assert models.get_analysis_row(db, aid)["state"] == "cancelled"
+    assert models.get_analysis_row(db, aid, owner=None)["state"] == "cancelled"
     m.start()
     time.sleep(0.5)
-    assert models.get_analysis_row(db, aid)["state"] == "cancelled"
+    assert models.get_analysis_row(db, aid, owner=None)["state"] == "cancelled"
 
 
 def test_cancel_running(env, monkeypatch):
@@ -84,13 +84,13 @@ def test_cancel_running(env, monkeypatch):
     db, media_dir, src, manager = env
     m = manager()
     m.start()
-    aid = m.enqueue(add_song(db, media_dir, src), "fast")
+    aid = m.enqueue(add_song(db, media_dir, src), "fast", owner=None)
     wait_state(db, aid, ("running",))
     time.sleep(0.3)
     m.cancel(aid)
     assert wait_state(db, aid)["state"] == "cancelled"
     # The worker keeps going afterwards.
-    aid2 = m.enqueue(add_song(db, media_dir, src), "fast")
+    aid2 = m.enqueue(add_song(db, media_dir, src), "fast", owner=None)
     monkeypatch.setenv("MOCK_DELAY_S", "0.01")
     assert wait_state(db, aid2, timeout=60)["state"] == "done"
 
@@ -100,7 +100,7 @@ def test_timeout(env, monkeypatch):
     db, media_dir, src, manager = env
     m = manager(timeout_s=1.0)
     m.start()
-    aid = m.enqueue(add_song(db, media_dir, src), "fast")
+    aid = m.enqueue(add_song(db, media_dir, src), "fast", owner=None)
     row = wait_state(db, aid)
     assert row["state"] == "failed" and row["error"] == TIMEOUT_MESSAGE
 
@@ -109,11 +109,11 @@ def test_crashing_child(env):
     db, media_dir, src, manager = env
     m = manager()
     m.start()
-    crash = m.enqueue(add_song(db, media_dir, src, name="crash-me.m4a"), "fast")
+    crash = m.enqueue(add_song(db, media_dir, src, name="crash-me.m4a"), "fast", owner=None)
     row = wait_state(db, crash)
     assert row["state"] == "failed" and row["error"] == CRASH_MESSAGE
     # A new child takes the next song.
-    ok = m.enqueue(add_song(db, media_dir, src), "fast")
+    ok = m.enqueue(add_song(db, media_dir, src), "fast", owner=None)
     assert wait_state(db, ok)["state"] == "done"
 
 
@@ -123,6 +123,6 @@ def test_bad_media_fails_with_plain_message(env, tmp_path):
     bad.write_text("not audio")
     m = manager()
     m.start()
-    aid = m.enqueue(add_song(db, media_dir, bad), "fast")
+    aid = m.enqueue(add_song(db, media_dir, bad), "fast", owner=None)
     row = wait_state(db, aid)
     assert row["state"] == "failed" and "could not be read" in row["error"]

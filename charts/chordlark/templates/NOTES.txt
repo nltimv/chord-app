@@ -33,6 +33,19 @@ Log in with the generated password:
 
 Log in with the password from auth.password.
 {{- end }}
+{{- else if eq .Values.auth.mode "oidc" }}
+
+People log in with their account at {{ .Values.auth.oidc.issuer }}; each has their own songs.
+Register this redirect URI for client {{ .Values.auth.oidc.clientId }} at the provider:
+
+  {{ include "chordlark.publicUrl" . }}/api/auth/callback
+
+The first person to log in takes over the songs added before single sign-on was turned on.
+{{- if not (or .Values.auth.oidc.allowedEmails .Values.auth.oidc.allowedGroups) }}
+
+Warning: anyone the provider lets log in to this client can use Chordlark. Limit it at the
+provider, or set auth.oidc.allowedEmails or auth.oidc.allowedGroups.
+{{- end }}
 {{- else }}
 
 There is no login: the proxy in front of Chordlark must ask for one.

@@ -91,6 +91,28 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE edits ADD COLUMN checked INTEGER NOT NULL DEFAULT 0;
     """,
+    # 4: users (single sign-on). With a password or no login there is one user, 'local', who
+    # sees every song. With single sign-on each user has their own songs; the songs from before
+    # go to the first user who signs in. Owners are not foreign keys: SQLite can't add one with
+    # a default to an existing table, and users are never deleted (yet).
+    """
+    CREATE TABLE users (
+        id TEXT PRIMARY KEY,
+        issuer TEXT NOT NULL,
+        subject TEXT NOT NULL,
+        email TEXT,
+        name TEXT,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT,
+        UNIQUE (issuer, subject)
+    );
+    INSERT INTO users (id, issuer, subject, name, created_at)
+        VALUES ('local', 'local', 'local', NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+    ALTER TABLE songs ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+    CREATE INDEX songs_owner ON songs (owner_id, created_at DESC, id DESC);
+    ALTER TABLE imports ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
+    ALTER TABLE sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local';
+    """,
 ]
 
 

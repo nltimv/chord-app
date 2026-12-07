@@ -21,6 +21,7 @@ dependencies = [
     "einops>=0.8",
     "rotary-embedding-torch>=0.6",
     "beat-this",
+    "pyjwt[crypto]>=2.10",
 ]
 
 [project.optional-dependencies]

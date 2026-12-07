@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from ...users import User
 from ...youtube import ImportError_
 from ..deps import importer as get_importer
 from ..deps import require_user
@@ -25,16 +26,17 @@ def _enabled(importer) -> None:
 
 
 @router.post("/imports", status_code=202)
-def start_import(body: ImportBody, importer=Depends(get_importer)):
+def start_import(body: ImportBody, importer=Depends(get_importer),
+                 user: User = Depends(require_user)):
     _enabled(importer)
     try:
-        iid = importer.start(body.url, body.keep_video)
+        iid = importer.start(body.url, body.keep_video, user.id)
     except ImportError_ as e:
         raise HTTPException(422, str(e)) from e
-    return importer.get(iid)
+    return importer.get(iid, owner=user.owner)
 
 
 @router.get("/imports/{import_id}")
-def get_import(import_id: str, importer=Depends(get_importer)):
+def get_import(import_id: str, importer=Depends(get_importer), user: User = Depends(require_user)):
     _enabled(importer)
-    return importer.get(import_id)
+    return importer.get(import_id, owner=user.owner)

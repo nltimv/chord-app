@@ -27,17 +27,30 @@ spec:
       {{- end }}
   # Chordlark needs no outbound connections, so by default there are none.
   {{- $youtube := and .Values.config.experimentalYoutubeImport .Values.networkPolicy.youtubeEgress }}
-  {{- if not (or $youtube .Values.networkPolicy.extraEgress) }}
+  {{- $oidc := and (eq .Values.auth.mode "oidc") .Values.networkPolicy.oidcEgress }}
+  {{- if not (or $youtube $oidc .Values.networkPolicy.extraEgress) }}
   egress: []
   {{- else }}
   egress:
-    {{- if $youtube }}
-    # YouTube import: DNS, and HTTPS (and HTTP) to the video servers.
+    {{- if or $youtube $oidc }}
     - ports:
         - port: 53
           protocol: UDP
         - port: 53
           protocol: TCP
+    {{- end }}
+    {{- if $oidc }}
+    # Single sign-on: HTTPS to the provider (its discovery document, keys and token endpoint).
+    - ports:
+        - port: 443
+          protocol: TCP
+      {{- with .Values.networkPolicy.oidcEgressTo }}
+      to:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    {{- end }}
+    {{- if $youtube }}
+    # YouTube import: HTTPS (and HTTP) to the video servers.
     - ports:
         - port: 443
           protocol: TCP

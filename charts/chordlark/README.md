@@ -106,6 +106,7 @@ to know about the ingress:
 | Generated password (default) | nothing to set |
 | Your own password | `auth.password` (at least 8 characters) |
 | Password from your own Secret | `auth.existingSecret`, and `auth.existingSecretKey` if the key is not `app-password` |
+| Single sign-on, everyone with their own songs | `auth.mode: oidc`, `auth.oidc.issuer`, `auth.oidc.clientId`, `auth.oidc.clientSecret` (or `auth.oidc.existingSecret`), and an ingress with TLS (or `auth.oidc.publicUrl`) |
 | A login proxy in front (such as oauth2-proxy) | `auth.mode: none` and `auth.behindLoginProxy: true` |
 
 A generated password is kept across upgrades. Uninstalling the release deletes it, so a reinstall
@@ -115,6 +116,26 @@ restart it yourself:
 
 ```bash
 kubectl --namespace chordlark rollout restart deployment/chordlark
+```
+
+With `auth.mode: oidc`, people log in at an OpenID Connect provider (Authentik, Keycloak,
+Authelia, Google, Microsoft Entra ID, …). Register `https://<your host>/api/auth/callback` as the
+redirect URI there. Limit who may log in at the provider, or with `auth.oidc.allowedEmails` /
+`auth.oidc.allowedGroups`: with neither, anyone the provider lets log in to the client can use
+Chordlark. Songs from before go to the first person who logs in; `chordlark users` and
+`chordlark move-songs` (with `kubectl exec deploy/chordlark -- …`) show and change who has which.
+With the network policy on, Chordlark may reach port 443 anywhere for the provider unless you set
+`networkPolicy.oidcEgressTo`. See [docs/configuration.md](../../docs/configuration.md#single-sign-on-authoidc).
+
+```yaml
+auth:
+  mode: oidc
+  oidc:
+    issuer: https://auth.example.com/application/o/chordlark/
+    clientId: chordlark
+    existingSecret: chordlark-oidc   # key: oidc-client-secret
+    providerName: Authentik
+    allowedGroups: [music]
 ```
 
 `auth.mode: none` means anyone who can reach Chordlark can use it, which is why the chart only
@@ -190,11 +211,20 @@ Chordlark stores and how it treats uploaded files.
 | `image.pullPolicy` | `IfNotPresent` | |
 | `imagePullSecrets` | `[]` | |
 | `nameOverride`, `fullnameOverride` | `""` | |
-| `auth.mode` | `password` | `password` or `none` (see [Logging in](#logging-in)). |
+| `auth.mode` | `password` | `password`, `oidc` or `none` (see [Logging in](#logging-in)). |
 | `auth.password` | `""` | Empty: use `auth.existingSecret`, or generate one. |
 | `auth.existingSecret` | `""` | Secret that holds the password. |
 | `auth.existingSecretKey` | `app-password` | Key in that Secret. |
 | `auth.behindLoginProxy` | `false` | Required for `auth.mode: none`. |
+| `auth.oidc.issuer`, `auth.oidc.clientId` | `""` | Required for `auth.mode: oidc`; the issuer must be `https://`. |
+| `auth.oidc.clientSecret` | `""` | Empty: use `auth.oidc.existingSecret`, or none (a public client). |
+| `auth.oidc.existingSecret`, `.existingSecretKey` | `""`, `oidc-client-secret` | Secret that holds the client secret. |
+| `auth.oidc.publicUrl` | `""` | Where people open Chordlark (`https://`); empty: the first ingress host. |
+| `auth.oidc.providerName` | `""` | Shown on the button: "Log in with …". |
+| `auth.oidc.scopes` | `openid email profile` | |
+| `auth.oidc.allowedEmails`, `.allowedGroups` | `[]` | Who may log in; both empty: whoever the provider lets in. |
+| `auth.oidc.groupsClaim` | `groups` | Claim that lists a person's groups. |
+| `auth.oidc.trustUnverifiedEmails` | `false` | Count addresses the provider doesn't mark as verified. |
 | `config.maxUploadMb` | `200` | Largest upload (or import) in MB. |
 | `config.maxSongMinutes` | `10` | Longest song accepted. |
 | `config.keepVideo` | `true` | Keep the video of video files. |
@@ -223,6 +253,8 @@ Chordlark stores and how it treats uploaded files.
 | `networkPolicy.ingressFrom` | `[]` | NetworkPolicy `from` entries; empty: any pod. |
 | `networkPolicy.youtubeEgress` | `true` | Allow DNS and HTTP(S) out when YouTube import is on. |
 | `networkPolicy.youtubeEgressTo` | `[]` | NetworkPolicy `to` entries for that traffic; empty: anywhere. |
+| `networkPolicy.oidcEgress` | `true` | Allow DNS and HTTPS out to the provider with `auth.mode: oidc`. |
+| `networkPolicy.oidcEgressTo` | `[]` | NetworkPolicy `to` entries for that traffic; empty: anywhere. |
 | `networkPolicy.extraEgress` | `[]` | More egress rules. |
 | `resources` | see above | |
 | `tmp.sizeLimit` | `1Gi` | Size of `/tmp`. |
