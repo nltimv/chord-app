@@ -6,10 +6,10 @@ import time
 from pathlib import Path
 
 from .. import media
-from ..sheet import ChordSheet, Key, MadeWith
+from ..sheet import ChordSheet, Key, KeyRegion, MadeWith, compute_bars
 from . import grid
 from .base import STAGE_START, AnalysisError, CancelFn, Cancelled, ProgressFn, Quality, Stage
-from .key import find_key
+from .key import find_key, find_key_regions
 from .weights import weights_path
 
 SAMPLE_RATE = 22050
@@ -104,6 +104,7 @@ class RealAnalyzer:
             frame_times=frames.times,
             labels=frames.labels,
             chroma=frames.chroma,
+            chroma_frames=frames.chroma_frames,
             made_with=MadeWith(
                 chords=CHORD_MODEL_NAME.get(chord_model, chord_model),
                 beats=beat_name.replace("-", " "),
@@ -121,8 +122,12 @@ def build_sheet(
     labels,
     chroma,
     made_with: MadeWith,
+    chroma_frames=None,
 ) -> ChordSheet:
-    """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key."""
+    """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key.
+
+    ``chroma_frames`` (pitch content per chord frame) is needed to find key changes.
+    """
     db_idx = grid.snap_to_beats(beats, downbeats)
     bpb = grid.estimate_meter(len(beats), db_idx)
     reg = grid.regularize_downbeats(len(beats), db_idx, bpb)
@@ -131,17 +136,47 @@ def build_sheet(
     costs = grid.switch_costs(bounds, beats, reg, bpb)
     chords = grid.segments(probs, bounds, labels, costs)
     key = find_key(chroma, [(c.label, c.end - c.start) for c in chords])
+    main = Key(tonic=key.tonic_name, mode=key.mode, confidence=key.confidence) if key else None
+    regions = _key_regions(beats, reg, bpb, duration, chroma_frames, frame_times, chords)
+    if regions:
+        # The main key is the one most of the song is in.
+        time_in: dict[tuple[str, str], float] = {}
+        for r in regions:
+            time_in[(r.tonic, r.mode)] = time_in.get((r.tonic, r.mode), 0.0) + r.end - r.start
+        tonic, mode = max(time_in, key=lambda k: time_in[k])
+        conf = max(r.confidence for r in regions if (r.tonic, r.mode) == (tonic, mode))
+        main = Key(tonic=tonic, mode=mode, confidence=conf)
     return ChordSheet(
         duration_s=duration,
         tempo_bpm=grid.estimate_tempo(beats),
         beats_per_bar=bpb,
         bar_offset=0,
-        key=Key(tonic=key.tonic_name, mode=key.mode, confidence=key.confidence) if key else None,
+        key=main,
+        keys=regions,
         beats=beats,
         downbeats=[beats[i] for i in reg],
         chords=chords,
         made_with=made_with,
     )
+
+
+def _key_regions(beats, bar_lines, bpb, duration, chroma_frames, frame_times, chords):
+    """Key regions over bars (or groups of four beats without a meter), covering the song."""
+    if chroma_frames is None or not beats:
+        return []
+    bars = compute_bars(len(beats), bar_lines, bpb, 0)
+    spans = [(s, e) for s, e, _ in bars] or [
+        (i, min(i + 4, len(beats))) for i in range(0, len(beats), 4)]
+    units = [(beats[s], beats[e] if e < len(beats) else duration) for s, e in spans]
+    found = find_key_regions(units, chroma_frames, frame_times,
+                             [(c.start, c.end, c.label) for c in chords])
+    out = []
+    for i, k in enumerate(found):
+        start = 0.0 if i == 0 else round(k.start, 3)
+        end = duration if i == len(found) - 1 else round(found[i + 1].start, 3)
+        out.append(KeyRegion(start=start, end=end, tonic=k.key.tonic_name, mode=k.key.mode,
+                             confidence=k.key.confidence))
+    return out
 
 
 def timed_analyze(analyzer, path: Path, quality: Quality) -> tuple[ChordSheet, float]:

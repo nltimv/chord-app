@@ -141,3 +141,26 @@ test("library search, rename and delete", async ({ page }, info) => {
   await page.getByRole("button", { name: `Delete ${name} renamed` }).click();
   await expect(page.getByRole("link", { name: `${name} renamed` })).toBeHidden();
 });
+
+test("a key change is shown and chords are spelled in the new key", async ({ page }, info) => {
+  await login(page);
+  const title = `Key change ${info.project.name}`;
+  // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.getByRole("radio", { name: "Fast" }).click();
+  await page.getByRole("button", { name: "Find chords", exact: true }).click();
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+
+  await expect(page.getByTestId("key")).toHaveText("Key C → D♭");
+  await expect(page.getByTestId("key-change")).toHaveText("Key change: D♭");
+  // Detected as C♯, G♯, A♯m and F♯; written as D♭, A♭, B♭m and G♭.
+  await expect(page.locator('[data-beat="64"]')).toHaveAttribute("aria-label", /: D♭$/);
+  await expect(page.locator('[data-beat="76"]')).toHaveAttribute("aria-label", /: G♭$/);
+  await expect(page.locator('[data-beat="60"]')).toHaveAttribute("aria-label", /: F$/);
+
+  // Transposing moves both keys.
+  await page.getByRole("button", { name: "Transpose up" }).click();
+  await expect(page.getByTestId("key")).toContainText("Key D♭ → D (was C → D♭)");
+  await expect(page.getByTestId("key-change")).toHaveText("Key change: D");
+});

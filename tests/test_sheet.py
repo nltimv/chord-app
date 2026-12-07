@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from chordlark.sheet import ChordSheet, SheetError, chord_at, parse_sheet
+from chordlark.sheet import ChordSheet, SheetError, chord_at, key_at, parse_sheet
 
 
 def base(**over):
@@ -47,6 +47,9 @@ def test_valid_sheet_round_trips():
         ({"chords": [{"start": 0, "end": 2, "label": "G:min9"}]}, "label"),
         ({"chords": [{"start": 0, "end": 2, "label": "G:maj", "alts": [["Q", 0.1]]}]}, "label"),
         ({"key": {"tonic": "H", "mode": "major", "confidence": 0.5}}, "note"),
+        ({"keys": [{"start": 0, "end": 6, "tonic": "G", "mode": "major"},
+                   {"start": 5, "end": 10, "tonic": "Ab", "mode": "major"}]}, "overlap"),
+        ({"keys": [{"start": 0, "end": 10, "tonic": "G", "mode": "dorian"}]}, "mode"),
         ({"beats_per_bar": 1}, "beats_per_bar"),
         ({"version": 2}, "version"),
         ({"surprise": True}, "surprise"),
@@ -80,3 +83,13 @@ def test_chord_at():
     assert chord_at(s.chords, 2.5).label == "D:maj"
     assert chord_at(s.chords, 2.49).label == "G:maj"
     assert chord_at(s.chords, 10.5) is None
+
+
+def test_key_at():
+    s = parse_sheet(base())
+    assert key_at(s, 3.0).tonic == "G"  # no changes: the song's key
+    s = parse_sheet(base(keys=[{"start": 0, "end": 5, "tonic": "G", "mode": "major"},
+                               {"start": 5, "end": 10, "tonic": "Ab", "mode": "major"}]))
+    assert key_at(s, 4.99).tonic == "G"
+    assert key_at(s, 5.0).tonic == "Ab"
+    assert key_at(s, 10.0).tonic == "G"  # past the end: the main key

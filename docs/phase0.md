@@ -71,3 +71,14 @@ Tempo: the median beat interval is quantised by beat_this's 20 ms frames (140 BP
   chords two to a bar), where a beat is only four or five of the model's 0.09-second frames.
 - **Key:** Krumhansl–Kessler profiles on the CQT chroma, plus the chord-tone histogram and a bonus
   for the tonic chord's share of the song.
+- **Key changes:** each bar is scored for the 24 keys from itself and four bars either side, the
+  scores are reduced to the 12 key signatures, and a Viterbi pass picks a signature per bar where a
+  change costs 24 (three times that to a neighbouring signature, so ♭VII and IV sections don't
+  count). Regions shorter than 8 bars are folded into a neighbour, each region gets its own key,
+  and each change is moved up to 2 bars to where the bars on either side fit their keys best. On
+  13 generated songs through the full pipeline (7 with changes: up a semitone, A to B♭, up a whole
+  step, G to E♭ and back, a final chorus up; 6 without: pop, a verse in A minor with a chorus in
+  C, rock with ♭VII, minor with V, secondary dominants, borrowed iv and ♭VI) every change was
+  found at the right bar and no song without one got one. With 30 % of the chords replaced at
+  random and noise added to the pitch content, 3 of 260 runs went wrong (two extra changes, one
+  missed); 83 % of the changes found were on the right bar and 94 % within one bar.

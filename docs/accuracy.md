@@ -22,7 +22,11 @@ underline, and makes fixing a chord a two-click job. Treat the result as a first
    preferred, so a chord that is played half a beat early (a "push") is written on the beat it
    leads into, as a chord chart would.
 5. **Finding the key.** Krumhansl–Kessler key profiles on the song's pitch content, weighted by
-   the chords found.
+   the chords found. For songs of 24 bars or more Chordlark also looks for **key changes**: it
+   scores every bar (with its neighbours) for all keys and only accepts a change that lasts at
+   least 8 bars and is clearly better than staying put. Chord names follow the key they are in, so
+   a step up from A to B♭ reads B♭, E♭, F rather than A♯, D♯, F. The bar grid and the timeline
+   mark where the key changes, and the exports do too.
 
 Nothing is sent anywhere; everything runs on your CPU.
 
@@ -52,6 +56,11 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
   orchestration.
 - **Meters other than 3 and 4**, such as 6/8 or 7/8, are shown as 3 or 4, or as plain beats.
 - **Tuning**: a song tuned noticeably away from A = 440 Hz may come out a semitone off.
+- **Key changes** are found by key signature, so a change between a minor key and its relative
+  major (A minor and C major) is not reported: both are spelled the same anyway. A section that
+  leans on the IV or ♭VII chord is not reported as a change either, which means a real change by
+  one sharp or flat (C to G) needs a clear, long new section to be found. A change may be placed a
+  bar early or late.
 
 ## Fixing chords
 

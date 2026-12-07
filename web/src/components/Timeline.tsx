@@ -1,15 +1,15 @@
 // The timeline: chord blocks sized by time, scrolling sideways with playback.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Clock } from "../lib/clock";
-import type { Namer } from "../lib/display";
+import type { KeyChange, Namer } from "../lib/display";
 import { fitChord, measureChord } from "../lib/fit";
 import { lastAtOrBefore, sheetBars } from "../lib/sheet";
 import type { ChordSheet } from "../lib/types";
 
 const ZOOMS = [24, 48, 96];
 
-export default function Timeline({ sheet, namer, clock, lowConfidence, selected, onPick, following, onUserScroll }: {
-  sheet: ChordSheet; namer: Namer; clock: Clock; lowConfidence: number; selected: number | null;
+export default function Timeline({ sheet, namer, changes, clock, lowConfidence, selected, onPick, following, onUserScroll }: {
+  sheet: ChordSheet; namer: Namer; changes: KeyChange[]; clock: Clock; lowConfidence: number; selected: number | null;
   onPick: (t: number) => void; following: boolean; onUserScroll: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
@@ -75,10 +75,18 @@ export default function Timeline({ sheet, namer, clock, lowConfidence, selected,
               <span className="absolute left-1 top-0.5 text-[10px] text-stone-400">{b.n || ""}</span>
             </div>
           ))}
+          {changes.map((ch) => (
+            <div key={`key-${ch.t}`} className="pointer-events-none absolute bottom-0 h-7 border-l-2 border-glow-500" style={{ left: ch.t * pps }}
+              data-testid="key-change">
+              <span className="absolute bottom-1 left-1 whitespace-nowrap rounded bg-glow-200/70 px-1 text-[10px] font-semibold text-stone-700 dark:bg-amber-900/50 dark:text-amber-100">
+                Key change: {ch.name}
+              </span>
+            </div>
+          ))}
           {sheet.chords.map((c, i) => {
             const isN = c.label === "N";
             const blockWidth = Math.max(2, (c.end - c.start) * pps - 2);
-            const name = namer(c.label);
+            const name = namer(c.label, c.start);
             // The block's padding and borders take 14 px; very short blocks just show what fits.
             const fit = fitChord(name, blockWidth - 14, 18, 10, measureChord);
             return (

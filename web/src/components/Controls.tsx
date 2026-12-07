@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { makeNamer, soundingKey } from "../lib/display";
+import { makeNamer, soundingKeys } from "../lib/display";
 import type { Instrument, SongPrefs, View } from "../lib/prefs";
 import { displayLabel, suggestCapo } from "../lib/theory";
 import type { ChordSheet } from "../lib/types";
@@ -15,8 +15,8 @@ export default function Controls({ sheet, prefs, setPrefs, onMoveBars }: {
 }) {
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const fretted = prefs.instrument !== "piano";
-  const original = soundingKey(sheet.key, 0);
-  const now = soundingKey(sheet.key, prefs.transpose);
+  const original = soundingKeys(sheet, 0);
+  const now = soundingKeys(sheet, prefs.transpose);
 
   const suggest = () => {
     // Suggest from the chords as they sound after transposing (and simplifying, if on).
@@ -27,9 +27,9 @@ export default function Controls({ sheet, prefs, setPrefs, onMoveBars }: {
       durations.set(l, (durations.get(l) ?? 0) + (c.end - c.start));
     }
     const s = suggestCapo([...durations.entries()]);
-    const namer = makeNamer(sheet.key, { ...o, capo: s.capo });
+    const namer = makeNamer(sheet, { ...o, capo: s.capo });
     // The shapes the suggestion lists are already minus the capo; name them in the shape key.
-    const names = [...new Set(sheet.chords.map((c) => namer(c.label)).filter((n) => n !== "N.C." && n !== "?"))];
+    const names = [...new Set(sheet.chords.map((c) => namer(c.label, c.start)).filter((n) => n !== "N.C." && n !== "?"))];
     const play = names.slice(0, 6).join(", ") + (names.length > 6 ? ", …" : "");
     setPrefs({ capo: s.capo });
     setSuggestion(s.capo === 0 ? `No capo needed: play ${play}` : `Capo ${s.capo}: play ${play}`);

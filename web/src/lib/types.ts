@@ -8,6 +8,15 @@ export interface Key {
   confidence: number;
 }
 
+/** A part of the song in its own key (only when the key changes). */
+export interface KeyRegion {
+  start: number;
+  end: number;
+  tonic: string;
+  mode: Mode;
+  confidence: number;
+}
+
 export interface ChordSegment {
   start: number;
   end: number;
@@ -28,7 +37,8 @@ export interface ChordSheet {
   tempo_bpm: number | null;
   beats_per_bar: number | null;
   bar_offset: number;
-  key: Key | null;
+  key: Key | null; // the main key (where the key changes: the one most of the song is in)
+  keys?: KeyRegion[]; // empty (or missing, in older sheets) when the song keeps one key
   beats: number[];
   downbeats: number[];
   chords: ChordSegment[];

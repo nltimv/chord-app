@@ -17,6 +17,7 @@ MAX_SHEET_BYTES = 2 * 1024 * 1024
 MAX_BEATS = 20_000
 MAX_CHORDS = 5_000
 MAX_SECTIONS = 500
+MAX_KEY_REGIONS = 100
 LOW_CONFIDENCE = 0.5  # chords below this are subtly marked in the UI
 TIME_TOLERANCE = 1e-3  # seconds
 SECTION_NAMES = (
@@ -34,6 +35,28 @@ class Key(BaseModel):
     tonic: str
     mode: Literal["major", "minor"]
     confidence: float = Field(ge=0, le=1)
+
+    @field_validator("tonic")
+    @classmethod
+    def _tonic(cls, v: str) -> str:
+        theory.parse_note(v)
+        return v
+
+    @property
+    def tonic_pc(self) -> int:
+        return theory.parse_note(self.tonic)
+
+
+class KeyRegion(BaseModel):
+    """A part of the song in its own key (only when the key changes)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    start: float = Field(ge=0)
+    end: float = Field(ge=0)
+    tonic: str
+    mode: Literal["major", "minor"]
+    confidence: float = Field(default=1.0, ge=0, le=1)
 
     @field_validator("tonic")
     @classmethod
@@ -98,7 +121,8 @@ class ChordSheet(BaseModel):
     tempo_bpm: float | None = Field(default=None, gt=0, le=400)
     beats_per_bar: int | None = Field(default=None, ge=2, le=12)
     bar_offset: int = Field(default=0, ge=-11, le=11)
-    key: Key | None = None
+    key: Key | None = None  # the main key (where the key changes: the one most of the song is in)
+    keys: list[KeyRegion] = Field(default_factory=list)  # empty when the song keeps one key
     beats: list[float] = Field(default_factory=list)
     downbeats: list[float] = Field(default_factory=list)
     chords: list[ChordSegment] = Field(default_factory=list)
@@ -115,6 +139,8 @@ class ChordSheet(BaseModel):
             raise ValueError(f"too many chords (at most {MAX_CHORDS})")
         if len(self.sections) > MAX_SECTIONS:
             raise ValueError(f"too many sections (at most {MAX_SECTIONS})")
+        if len(self.keys) > MAX_KEY_REGIONS:
+            raise ValueError(f"too many key changes (at most {MAX_KEY_REGIONS})")
         _check_times(self.beats, d, "beats")
         _check_times(self.downbeats, d, "downbeats")
         for t in self.downbeats:
@@ -123,6 +149,7 @@ class ChordSheet(BaseModel):
                 raise ValueError("every downbeat must also be a beat")
         _check_segments(self.chords, d, "chords")
         _check_segments(self.sections, d, "sections")
+        _check_segments(self.keys, d, "key regions")
         return self
 
 
@@ -225,6 +252,14 @@ def sheet_bars(sheet: ChordSheet) -> list[tuple[int, int, int]]:
         sheet.beats_per_bar,
         sheet.bar_offset,
     )
+
+
+def key_at(sheet: ChordSheet, t: float) -> Key | KeyRegion | None:
+    """The key at time t: its key region if the key changes, otherwise the song's key."""
+    for k in sheet.keys:
+        if k.start - TIME_TOLERANCE <= t < k.end - TIME_TOLERANCE / 2:
+            return k
+    return sheet.key
 
 
 def chord_at(chords: list[ChordSegment], t: float) -> ChordSegment | None:

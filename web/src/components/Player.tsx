@@ -77,9 +77,9 @@ export function NowPlaying({ clock, sheet, namer, bars, lowConfidence }: {
   const cur = chordIdx >= 0 ? sheet.chords[chordIdx] : null;
   // The next chord that sounds different.
   let next = null;
-  const curName = cur ? namer(cur.label) : null;
+  const curName = cur ? namer(cur.label, cur.start) : null;
   for (let i = chordIdx + 1; i < sheet.chords.length; i++) {
-    if (namer(sheet.chords[i].label) !== curName) {
+    if (namer(sheet.chords[i].label, sheet.chords[i].start) !== curName) {
       next = sheet.chords[i];
       break;
     }
@@ -92,13 +92,13 @@ export function NowPlaying({ clock, sheet, namer, bars, lowConfidence }: {
         <div className="text-[11px] uppercase tracking-wide text-stone-500">Now</div>
         <div data-testid="current-chord"
           className={`chord-font truncate text-4xl font-bold leading-tight sm:text-5xl ${unsure ? "unsure" : ""}`}>
-          {cur ? namer(cur.label) : "–"}
+          {curName ?? "–"}
         </div>
       </div>
       <div className="min-w-0 pb-1">
         <div className="text-[11px] uppercase tracking-wide text-stone-500">Next</div>
         <div className="chord-font truncate text-xl font-semibold text-stone-500 dark:text-stone-400" data-testid="next-chord">
-          {next ? namer(next.label) : "–"}
+          {next ? namer(next.label, next.start) : "–"}
         </div>
       </div>
       {bar && (

@@ -128,6 +128,22 @@ export function formatNote(pc: number, tonic: number | null = null, mode: Mode |
   return accidentals(noteNames(tonic, mode)[((pc % 12) + 12) % 12], unicode);
 }
 
+const LETTERS = "CDEFGAB";
+// Letter steps from the root for each bass interval (semitones), as its degree is written.
+const BASS_LETTER_STEPS = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6];
+const AWKWARD = new Set(["Fb", "Cb", "E#", "B#"]);
+
+/** The bass note of a slash chord, spelled from its root: the fifth of C♯ is G♯, not A♭. Notes
+ * that would need a double accidental, or F♭, C♭, E♯, B♯, use the key's spelling. */
+export function spellBass(rootName: string, bass: number, names: string[]): string {
+  const rootPc = parseNote(rootName);
+  const target = (rootPc + bass) % 12;
+  const letter = LETTERS[(LETTERS.indexOf(rootName[0]) + BASS_LETTER_STEPS[bass % 12]) % 7];
+  const diff = (((target - NOTE_PC[letter]) % 12) + 12) % 12;
+  const name = diff === 0 ? letter : diff === 1 ? letter + "#" : diff === 11 ? letter + "b" : null;
+  return name === null || AWKWARD.has(name) ? names[target] : name;
+}
+
 export function formatChord(label: string, tonic: number | null = null, mode: Mode | null = null,
   unicode = true): string {
   const c = parse(label);
@@ -141,7 +157,7 @@ export function formatChord(label: string, tonic: number | null = null, mode: Mo
     suffix = suffix.replace("b5", "♭5");
   }
   let s = root + suffix;
-  if (c.bass !== null) s += "/" + accidentals(names[(c.root! + c.bass) % 12], unicode);
+  if (c.bass !== null) s += "/" + accidentals(spellBass(names[c.root!], c.bass, names), unicode);
   return s;
 }
 

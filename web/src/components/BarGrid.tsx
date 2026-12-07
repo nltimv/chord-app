@@ -2,7 +2,7 @@
 // stops following when the person scrolls; "Back to now" turns following on again.
 import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useClock, type Clock } from "../lib/clock";
-import type { Namer } from "../lib/display";
+import type { KeyChange, Namer } from "../lib/display";
 import { fitChord, measureChord } from "../lib/fit";
 import { chordIndexAt, gridBars, lastAtOrBefore, type Bar } from "../lib/sheet";
 import type { ChordSheet } from "../lib/types";
@@ -18,6 +18,7 @@ interface Cell {
 interface Props {
   sheet: ChordSheet;
   namer: Namer;
+  changes: KeyChange[];
   clock: Clock;
   lowConfidence: number;
   selected: number | null;
@@ -26,7 +27,7 @@ interface Props {
   stickyRef: RefObject<HTMLElement | null>;
 }
 
-export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, onPick, following, stickyRef }: Props) {
+export default function BarGrid({ sheet, namer, changes, clock, lowConfidence, selected, onPick, following, stickyRef }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const { bars, metered } = useMemo(() => gridBars(sheet), [sheet]);
   const cells = useMemo(() => {
@@ -39,7 +40,7 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
         const label = ci >= 0 ? sheet.chords[ci].label : "N";
         const show = i === b.start || ci !== prev;
         row.push({
-          beat: i, chord: ci, name: show ? namer(label) : null, span: 1,
+          beat: i, chord: ci, name: show ? namer(label, sheet.beats[i]) : null, span: 1,
           unsure: ci >= 0 && sheet.chords[ci].confidence < lowConfidence,
         });
         prev = ci;
@@ -55,6 +56,17 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
     }
     return out;
   }, [bars, sheet, namer, lowConfidence]);
+
+  // The new key above the bar it changes in.
+  const barKeys = useMemo(() => {
+    const out = new Map<number, string>();
+    for (const ch of changes) {
+      const k = bars.findIndex((b) => sheet.beats[b.start] - 1e-3 <= ch.t
+        && (b.end >= sheet.beats.length || ch.t < sheet.beats[b.end] - 1e-3));
+      if (k >= 0) out.set(k, ch.name);
+    }
+    return out;
+  }, [changes, bars, sheet.beats]);
 
   const beatBar = useMemo(() => {
     const m = new Int32Array(sheet.beats.length).fill(-1);
@@ -105,12 +117,12 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
       )}
       {edgeBefore.length > 0 && (
         <p className="mb-2 text-sm text-stone-500">
-          Before the first beat: <span className="chord-font font-semibold">{edgeBefore.map((c) => namer(c.label)).join(" ")}</span>
+          Before the first beat: <span className="chord-font font-semibold">{edgeBefore.map((c) => namer(c.label, c.start)).join(" ")}</span>
         </p>
       )}
       <div className="grid grid-cols-2 gap-x-1.5 gap-y-3 sm:grid-cols-4" data-testid="bar-grid">
         {bars.map((b, k) => (
-          <BarView key={k} index={k} bar={b} cells={cells[k]} metered={metered} width={barWidth} maxSize={maxSize}
+          <BarView key={k} index={k} bar={b} cells={cells[k]} metered={metered} width={barWidth} maxSize={maxSize} newKey={barKeys.get(k)}
             activeBeat={k === activeBar ? activeBeat : -1} selected={selected} onPick={onPick} beats={sheet.beats} />
         ))}
       </div>
@@ -123,16 +135,20 @@ export default function BarGrid({ sheet, namer, clock, lowConfidence, selected, 
 const NAME_INSET = 12;
 const MIN_SIZE = 10;
 
-const BarView = memo(function BarView({ index, bar, cells, metered, width, maxSize, activeBeat, selected, onPick, beats }: {
-  index: number; bar: Bar; cells: Cell[]; metered: boolean; width: number; maxSize: number; activeBeat: number;
+const BarView = memo(function BarView({ index, bar, cells, metered, width, maxSize, newKey, activeBeat, selected, onPick, beats }: {
+  index: number; bar: Bar; cells: Cell[]; metered: boolean; width: number; maxSize: number; newKey?: string; activeBeat: number;
   selected: number | null; onPick: (t: number) => void; beats: number[];
 }) {
   const active = activeBeat >= 0;
   const cellWidth = width / Math.max(1, cells.length);
   return (
     <div data-bar={index} className="scroll-target print-avoid-break min-w-0">
-      <div className="h-4 pl-1 text-[10px] leading-4 text-stone-400 tabular-nums">
+      <div className="flex h-4 items-center gap-1.5 whitespace-nowrap pl-1 text-[10px] leading-4 text-stone-400 tabular-nums">
         {metered ? (bar.number === 0 ? "pickup" : bar.number) : ""}
+        {newKey && (
+          <span className="key-change rounded bg-glow-200/70 px-1 font-semibold text-stone-700 dark:bg-amber-900/50 dark:text-amber-100"
+            data-testid="key-change">Key change: {newKey}</span>
+        )}
       </div>
       <div data-cells className={`print-plain grid overflow-hidden rounded-lg border ${active
         ? "border-lark-400 bg-lark-50/70 dark:border-lark-700 dark:bg-lark-950/40"

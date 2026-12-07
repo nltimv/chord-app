@@ -1,6 +1,6 @@
 // Fix a chord: pick one of the model's alternatives, or choose a root and a type.
 import { useState } from "react";
-import type { Namer } from "../lib/display";
+import { keyAt, type Namer } from "../lib/display";
 import { formatTime } from "../lib/format";
 import { TIME_TOLERANCE } from "../lib/sheet";
 import { formatNote, makeLabel, parse, parseNote, QUALITY_NAMES, type DisplayOptions, type Quality } from "../lib/theory";
@@ -31,18 +31,21 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
   const shift = display.transpose - display.capo;
   const parsed = parse(chord.label);
   const shownRoot = parsed.root === null ? null : (((parsed.root + shift) % 12) + 12) % 12;
+  // Root names are spelled in the key at this chord (where the song changes key).
+  const key = keyAt(sheet, chord.start);
   const [tonic, mode] = (() => {
-    if (!sheet.key) return [null, null] as const;
+    if (!key) return [null, null] as const;
     try {
-      return [(((parseNote(sheet.key.tonic) + shift) % 12) + 12) % 12, sheet.key.mode] as const;
+      return [(((parseNote(key.tonic) + shift) % 12) + 12) % 12, key.mode] as const;
     } catch {
       return [null, null] as const;
     }
   })();
   const store = (root: number, q: Quality) => makeLabel(root - shift, q);
-  const seen = new Set([namer(chord.label)]);
+  const name = (label: string) => namer(label, chord.start);
+  const seen = new Set([name(chord.label)]);
   const alts = chord.alts.filter(([l]) => {
-    const n = namer(l);
+    const n = name(l);
     if (seen.has(n)) return false;
     seen.add(n);
     return true;
@@ -52,7 +55,7 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
     <div className="space-y-4" data-testid="chord-editor">
       <div className="flex items-baseline justify-between gap-2">
         <div>
-          <div className="chord-font text-3xl font-bold">{namer(chord.label)}</div>
+          <div className="chord-font text-3xl font-bold">{name(chord.label)}</div>
           <div className="text-xs text-stone-500">
             {formatTime(chord.start)}–{formatTime(chord.end)}
             {chord.confidence < 1 && ` · ${Math.round(chord.confidence * 100)}% sure`}
@@ -72,7 +75,7 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
           <div className="flex flex-wrap gap-1.5">
             {alts.map(([l, p]) => (
               <button key={l} className="btn-outline chord-font text-base" onClick={() => onSet(l, fromBeat)}>
-                {namer(l)} <span className="text-xs font-normal text-stone-500">{Math.round(p * 100)}%</span>
+                {name(l)} <span className="text-xs font-normal text-stone-500">{Math.round(p * 100)}%</span>
               </button>
             ))}
           </div>

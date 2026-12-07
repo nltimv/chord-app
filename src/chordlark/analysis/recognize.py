@@ -33,6 +33,7 @@ class ChordFrames:
     times: np.ndarray  # frame centre times in seconds
     labels: tuple[str, ...]
     chroma: np.ndarray  # 12-vector of pitch-class energy for key finding
+    chroma_frames: np.ndarray | None = None  # (frames, 12): the same per frame, for key changes
 
 
 def cqt_features(y: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
@@ -43,13 +44,20 @@ def cqt_features(y: np.ndarray, sr: int = SAMPLE_RATE) -> np.ndarray:
     return np.log(np.abs(c) + 1e-6).T.astype(np.float32)
 
 
-def chroma_from_cqt(log_cqt: np.ndarray) -> np.ndarray:
-    """Pitch-class energy from the CQT (bin 0 is C1, two bins per semitone)."""
+def chroma_frames_from_cqt(log_cqt: np.ndarray) -> np.ndarray:
+    """Pitch-class energy per frame from the CQT (bin 0 is C1, two bins per semitone)."""
     mag = np.exp(log_cqt.astype(np.float64)) - 1e-6
-    per_bin = (mag**2).sum(axis=0)
-    chroma = np.zeros(12)
-    for b in range(per_bin.shape[0]):
-        chroma[(b // 2) % 12] += per_bin[b]
+    power = mag**2
+    pcs = (np.arange(power.shape[1]) // 2) % 12
+    out = np.zeros((power.shape[0], 12))
+    for pc in range(12):
+        out[:, pc] = power[:, pcs == pc].sum(axis=1)
+    return out
+
+
+def chroma_from_cqt(log_cqt: np.ndarray) -> np.ndarray:
+    """Pitch-class energy of the whole song, normalised to sum to 1."""
+    chroma = chroma_frames_from_cqt(log_cqt).sum(axis=0)
     s = chroma.sum()
     return chroma / s if s > 0 else chroma
 
@@ -129,4 +137,8 @@ class ChordRecognizer:
         probs[:, X_INDEX] = 0.0
         probs /= np.maximum(probs.sum(axis=1, keepdims=True), 1e-12)
         times = np.arange(probs.shape[0]) * FRAME_S
-        return ChordFrames(probs.astype(np.float32), times, BTC_LABELS, chroma_from_cqt(feats))
+        frames = chroma_frames_from_cqt(feats)
+        total = frames.sum(axis=0)
+        chroma = total / total.sum() if total.sum() > 0 else total
+        return ChordFrames(probs.astype(np.float32), times, BTC_LABELS, chroma,
+                           frames.astype(np.float32))

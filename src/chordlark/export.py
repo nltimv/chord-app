@@ -6,7 +6,7 @@ import json
 from dataclasses import dataclass
 
 from . import theory
-from .sheet import ChordSegment, ChordSheet, chord_at, sheet_bars
+from .sheet import ChordSegment, ChordSheet, Key, KeyRegion, chord_at, key_at, sheet_bars
 
 FORMATS = ("chordpro", "txt", "json")
 MEDIA_TYPES = {
@@ -32,24 +32,42 @@ class ExportOptions:
             raise ValueError("capo must be between 0 and 9")
 
 
-def _shape_key(sheet: ChordSheet, opts: ExportOptions) -> tuple[int | None, theory.Mode | None]:
+def _shape_key(key: Key | KeyRegion | None, opts: ExportOptions
+               ) -> tuple[int | None, theory.Mode | None]:
     """The key the displayed chord shapes are in (spelling follows it)."""
-    if not sheet.key:
+    if not key:
         return None, None
-    return (sheet.key.tonic_pc + opts.transpose - opts.capo) % 12, sheet.key.mode
+    return (key.tonic_pc + opts.transpose - opts.capo) % 12, key.mode
 
 
-def chord_name(label: str, sheet: ChordSheet, opts: ExportOptions, unicode: bool = False) -> str:
-    tonic, mode = _shape_key(sheet, opts)
+def chord_name(label: str, sheet: ChordSheet, opts: ExportOptions, unicode: bool = False,
+               t: float | None = None) -> str:
+    """The name to show for a label, spelled in the key at time t (the main key without t)."""
+    tonic, mode = _shape_key(key_at(sheet, t) if t is not None else sheet.key, opts)
     shown = theory.display_label(label, transpose=opts.transpose, capo=opts.capo,
                                  simple=opts.simple)
     return theory.format_chord(shown, tonic, mode, unicode=unicode)
 
 
+def key_name(key: Key | KeyRegion | None, opts: ExportOptions, unicode: bool = False
+             ) -> str | None:
+    """A key as it sounds after transposing (the capo doesn't change it)."""
+    if not key:
+        return None
+    return theory.format_key((key.tonic_pc + opts.transpose) % 12, key.mode, unicode)
+
+
 def sounding_key_name(sheet: ChordSheet, opts: ExportOptions, unicode: bool = False) -> str | None:
     if not sheet.key:
         return None
-    return theory.format_key((sheet.key.tonic_pc + opts.transpose) % 12, sheet.key.mode, unicode)
+    if sheet.keys:
+        names: list[str] = []
+        for k in sheet.keys:
+            n = key_name(k, opts, unicode)
+            if n and (not names or names[-1] != n):
+                names.append(n)
+        return " → ".join(names)
+    return key_name(sheet.key, opts, unicode)
 
 
 def _fmt_time(t: float) -> str:
@@ -57,25 +75,40 @@ def _fmt_time(t: float) -> str:
     return f"{m}:{s:02d}"
 
 
-def bar_cells(sheet: ChordSheet, opts: ExportOptions) -> list[tuple[int, list[str]]]:
-    """Each bar as (bar number, cells). A cell holds a chord name where the chord changes (and at
-    the start of every bar), otherwise '.'."""
+def bar_cells(sheet: ChordSheet, opts: ExportOptions) -> list[tuple[int, list[str], str | None]]:
+    """Each bar as (bar number, cells, key). A cell holds a chord name where the chord changes
+    (and at the start of every bar), otherwise '.'. The key is the sounding key at the start of
+    the bar, where the song changes key (otherwise None)."""
     bars = sheet_bars(sheet)
     out = []
     prev_label = None
     for start, end, number in bars:
         cells = []
         for i in range(start, end):
-            c = chord_at(sheet.chords, sheet.beats[i])
+            t = sheet.beats[i]
+            c = chord_at(sheet.chords, t)
             label = c.label if c else "N"
-            name = chord_name(label, sheet, opts)
+            name = chord_name(label, sheet, opts, t=t)
             if i == start or label != prev_label:
                 cells.append(name)
             else:
                 cells.append(".")
             prev_label = label
-        out.append((number, cells))
+        key = key_name(key_at(sheet, sheet.beats[start]), opts) if sheet.keys else None
+        out.append((number, cells, key))
     return out
+
+
+def _key_groups(bars: list[tuple[int, list[str], str | None]]
+                ) -> list[tuple[str | None, list[tuple[int, list[str], str | None]]]]:
+    """Consecutive bars in the same key, as (key, bars)."""
+    groups: list[tuple[str | None, list]] = []
+    for bar in bars:
+        if groups and groups[-1][0] == bar[2]:
+            groups[-1][1].append(bar)
+        else:
+            groups.append((bar[2], [bar]))
+    return groups
 
 
 def _edge_chords(sheet: ChordSheet) -> tuple[list[ChordSegment], list[ChordSegment]]:
@@ -109,27 +142,31 @@ def to_text(sheet: ChordSheet, title: str, opts: ExportOptions) -> str:
     bars = bar_cells(sheet, opts)
     before, after = _edge_chords(sheet)
     if bars:
-        width = max(4, max((len(c) for _, cells in bars for c in cells), default=1) + 2)
+        width = max(4, max((len(c) for _, cells, _ in bars for c in cells), default=1) + 2)
         if before:
             lines.append("Before the first beat: " + " ".join(
-                chord_name(c.label, sheet, opts) for c in before))
-        rows = []
-        if bars[0][0] == 0:  # the pickup gets its own line
-            rows.append(("pickup", bars[:1]))
-            bars = bars[1:]
-        rows += [(str(bars[i][0]), bars[i : i + BARS_PER_LINE])
-                 for i in range(0, len(bars), BARS_PER_LINE)]
-        for label, group in rows:
-            row = "".join("| " + "".join(c.ljust(width) for c in cells) for _, cells in group)
-            lines.append(f"{label:>6}  {row}|")
+                chord_name(c.label, sheet, opts, t=c.start) for c in before))
+        for g, (key, group_bars) in enumerate(_key_groups(bars)):
+            if g > 0 and key:
+                lines.append(f"{'':>6}  Key change: {key}")
+            rows = []
+            if group_bars[0][0] == 0:  # the pickup gets its own line
+                rows.append(("pickup", group_bars[:1]))
+                group_bars = group_bars[1:]
+            rows += [(str(group_bars[i][0]), group_bars[i : i + BARS_PER_LINE])
+                     for i in range(0, len(group_bars), BARS_PER_LINE)]
+            for label, group in rows:
+                row = "".join("| " + "".join(c.ljust(width) for c in cells)
+                              for _, cells, _ in group)
+                lines.append(f"{label:>6}  {row}|")
         if after:
             lines.append("After the last beat: " + " ".join(
-                chord_name(c.label, sheet, opts) for c in after))
+                chord_name(c.label, sheet, opts, t=c.start) for c in after))
     else:
         if sheet.beats:
             lines.append("No bar lines were found; chords are listed by time.")
         for c in sheet.chords:
-            lines.append(f"{_fmt_time(c.start):>6}  {chord_name(c.label, sheet, opts)}")
+            lines.append(f"{_fmt_time(c.start):>6}  {chord_name(c.label, sheet, opts, t=c.start)}")
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -139,7 +176,7 @@ def _chordpro_escape(s: str) -> str:
 
 def to_chordpro(sheet: ChordSheet, title: str, opts: ExportOptions) -> str:
     lines = [f"{{title: {_chordpro_escape(title)}}}"]
-    key = sounding_key_name(sheet, opts)
+    key = key_name(sheet.keys[0], opts) if sheet.keys else sounding_key_name(sheet, opts)
     if key:
         lines.append(f"{{key: {key}}}")
     if sheet.tempo_bpm:
@@ -155,19 +192,26 @@ def to_chordpro(sheet: ChordSheet, title: str, opts: ExportOptions) -> str:
     if bars:
         if before:
             lines.append("{comment: Before the first beat}")
-            lines.append(" ".join(f"[{chord_name(c.label, sheet, opts)}]" for c in before))
+            lines.append(" ".join(f"[{chord_name(c.label, sheet, opts, t=c.start)}]"
+                                  for c in before))
         bpb = sheet.beats_per_bar or 4
-        lines.append(f"{{start_of_grid: shape=\"{BARS_PER_LINE}x{bpb}\"}}")
-        for i in range(0, len(bars), BARS_PER_LINE):
-            group = bars[i : i + BARS_PER_LINE]
-            lines.append("| " + " | ".join(" ".join(cells) for _, cells in group) + " |")
-        lines.append("{end_of_grid}")
+        for g, (key, group_bars) in enumerate(_key_groups(bars)):
+            if g > 0 and key:
+                # A new {key} directive is how ChordPro marks a key change.
+                lines.append(f"{{key: {key}}}")
+                lines.append(f"{{comment: Key change: {key}}}")
+            lines.append(f"{{start_of_grid: shape=\"{BARS_PER_LINE}x{bpb}\"}}")
+            for i in range(0, len(group_bars), BARS_PER_LINE):
+                group = group_bars[i : i + BARS_PER_LINE]
+                lines.append("| " + " | ".join(" ".join(cells) for _, cells, _ in group) + " |")
+            lines.append("{end_of_grid}")
         if after:
             lines.append("{comment: After the last beat}")
-            lines.append(" ".join(f"[{chord_name(c.label, sheet, opts)}]" for c in after))
+            lines.append(" ".join(f"[{chord_name(c.label, sheet, opts, t=c.start)}]"
+                                  for c in after))
     else:
         lines.append("{comment: No bar lines were found; chords are listed in order}")
-        names = [chord_name(c.label, sheet, opts) for c in sheet.chords]
+        names = [chord_name(c.label, sheet, opts, t=c.start) for c in sheet.chords]
         for i in range(0, len(names), 8):
             lines.append(" ".join(f"[{n}]" for n in names[i : i + 8]))
     return "\n".join(lines) + "\n"
@@ -187,9 +231,11 @@ def transformed_sheet(sheet: ChordSheet, opts: ExportOptions) -> ChordSheet:
             if t != c["label"]:
                 alts[t] = round(alts.get(t, 0.0) + p, 3)
         c["alts"] = sorted(alts.items(), key=lambda kv: -kv[1])[:3]
-    if sheet.key and opts.transpose:
-        pc = (sheet.key.tonic_pc + opts.transpose) % 12
-        data["key"]["tonic"] = theory.format_note(pc, pc, sheet.key.mode, unicode=False)
+    if opts.transpose:
+        for k, d in [(sheet.key, data["key"]), *zip(sheet.keys, data["keys"], strict=True)]:
+            if k:
+                pc = (k.tonic_pc + opts.transpose) % 12
+                d["tonic"] = theory.format_note(pc, pc, k.mode, unicode=False)
     return ChordSheet.model_validate(data)
 
 
@@ -202,7 +248,7 @@ def to_json(sheet: ChordSheet, title: str, opts: ExportOptions) -> str:
         "simple": opts.simple,
         "note": ACCURACY_NOTE,
         "shapes": [
-            {"start": c.start, "end": c.end, "name": chord_name(c.label, sheet, opts)}
+            {"start": c.start, "end": c.end, "name": chord_name(c.label, sheet, opts, t=c.start)}
             for c in sheet.chords
         ],
         "sheet": json.loads(out.model_dump_json()),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { Clock, useClock } from "../lib/clock";
-import { makeNamer, soundingKey, type Namer } from "../lib/display";
+import { keyChanges, makeNamer, soundingKeys, type Namer } from "../lib/display";
 import { formatDate, formatTime } from "../lib/format";
 import { loadPrefs, savePrefs, type SongPrefs } from "../lib/prefs";
 import {
@@ -75,7 +75,9 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     simple: prefs.simple,
   }), [prefs.transpose, prefs.capo, prefs.simple, prefs.instrument]);
   const sheetKey = sheet?.key ?? null;
-  const namer = useMemo(() => makeNamer(sheetKey, display), [sheetKey, display]);
+  const sheetKeys = sheet?.keys;
+  const namer = useMemo(() => makeNamer({ key: sheetKey, keys: sheetKeys }, display), [sheetKey, sheetKeys, display]);
+  const changes = useMemo(() => keyChanges(sheetKeys, display.transpose), [sheetKeys, display.transpose]);
   const bars = useMemo(() => (sheet ? gridBars(sheet).bars : []), [sheet]);
 
   // ---- editing --------------------------------------------------------------------------------
@@ -311,7 +313,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
 
   const meta = [
     formatTime(song.duration_s),
-    sheet?.key || song.key ? `Key ${soundingKey(sheet?.key ?? song.key, 0)}` : null,
+    sheet?.key || song.key ? `Key ${soundingKeys(sheet ?? { key: song.key }, 0)}` : null,
     sheet?.tempo_bpm ?? song.tempo_bpm ? `${Math.round((sheet?.tempo_bpm ?? song.tempo_bpm)!)} BPM` : null,
     sheet?.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
     song.kind === "video" ? "Video" : null,
@@ -397,19 +399,19 @@ export default function SongPage({ songId, config }: { songId: string; config: C
           <div className="gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem]">
             <div className="min-w-0">
               {prefs.view === "grid" && sheet.beats.length > 0 ? (
-                <BarGrid sheet={sheet} namer={namer} clock={clock} lowConfidence={config.low_confidence}
+                <BarGrid sheet={sheet} namer={namer} changes={changes} clock={clock} lowConfidence={config.low_confidence}
                   selected={selectedChord?.chord ?? null} onPick={pick} following={following} stickyRef={stickyRef} />
               ) : (
                 <>
                   {sheet.beats.length === 0 && <p className="mb-2 text-sm text-stone-500">No steady beat was found, so there's no bar grid for this song.</p>}
                   <div className="print:hidden">
-                    <Timeline sheet={sheet} namer={namer} clock={clock} lowConfidence={config.low_confidence}
+                    <Timeline sheet={sheet} namer={namer} changes={changes} clock={clock} lowConfidence={config.low_confidence}
                       selected={selectedChord?.chord ?? null} onPick={pick} following={following}
                       onUserScroll={() => setFollowing(false)} />
                   </div>
                   {sheet.beats.length > 0 && (
                     <div className="hidden print:block">
-                      <BarGrid sheet={sheet} namer={namer} clock={clock} lowConfidence={config.low_confidence}
+                      <BarGrid sheet={sheet} namer={namer} changes={changes} clock={clock} lowConfidence={config.low_confidence}
                         selected={null} onPick={pick} following={false} stickyRef={stickyRef} />
                     </div>
                   )}
@@ -484,7 +486,7 @@ function stripChords(sheet: ChordSheet, display: DisplayOptions, namer: Namer): 
     const l = displayLabel(c.label, display);
     if (seen.has(l)) continue;
     seen.add(l);
-    out.push({ label: l, name: namer(c.label) });
+    out.push({ label: l, name: namer(c.label, c.start) });
   }
   return out;
 }
@@ -498,7 +500,7 @@ function CurrentDiagram({ clock, sheet, display, namer, prefs }: {
   if (!c) return null;
   return (
     <LargeDiagram key={`${displayLabel(c.label, display)}:${prefs.instrument}`} label={displayLabel(c.label, display)}
-      name={namer(c.label)} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
+      name={namer(c.label, c.start)} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
   );
 }
 
@@ -536,7 +538,7 @@ function Title({ song, onRenamed }: { song: SongDetail; onRenamed: (t: string) =
 
 function PrintHeader({ sheet, display }: { sheet: ChordSheet; display: DisplayOptions }) {
   const parts = [
-    sheet.key ? `Key: ${soundingKey(sheet.key, display.transpose)}` : null,
+    sheet.key ? `Key: ${soundingKeys(sheet, display.transpose)}` : null,
     sheet.tempo_bpm ? `${Math.round(sheet.tempo_bpm)} BPM` : null,
     sheet.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
     display.capo ? `Capo ${display.capo} (chords shown as you play them)` : null,

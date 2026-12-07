@@ -175,6 +175,25 @@ def format_note(pc: int, key_tonic: int | None = None, key_mode: Mode | None = N
     return _accidentals(note_names(key_tonic, key_mode)[pc % 12], unicode)
 
 
+LETTERS = "CDEFGAB"
+# Letter steps from the root for each bass interval (semitones), as its degree is written.
+BASS_LETTER_STEPS = (0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6)
+_AWKWARD = frozenset({"Fb", "Cb", "E#", "B#"})
+
+
+def spell_bass(root_name: str, bass: int, names: tuple[str, ...] | list[str]) -> str:
+    """The bass note of a slash chord, spelled from its root: the fifth of C♯ is G♯, not A♭.
+    Notes that would need a double accidental, or F♭, C♭, E♯, B♯, use the key's spelling."""
+    root_pc = parse_note(root_name)
+    target = (root_pc + bass) % 12
+    letter = LETTERS[(LETTERS.index(root_name[0]) + BASS_LETTER_STEPS[bass % 12]) % 7]
+    diff = (target - NOTE_PC[letter]) % 12
+    name = {0: letter, 1: letter + "#", 11: letter + "b"}.get(diff)
+    if name is None or name in _AWKWARD:
+        return names[target]
+    return name
+
+
 def format_chord(label: str, key_tonic: int | None = None, key_mode: Mode | None = None,
                  unicode: bool = True) -> str:
     """'E:min7' → 'Em7'; 'D:maj/3' → 'D/F♯'; 'N' → 'N.C.'."""
@@ -191,7 +210,7 @@ def format_chord(label: str, key_tonic: int | None = None, key_mode: Mode | None
         suffix = suffix.replace("b5", "♭5")
     s = root + suffix
     if c.bass is not None:
-        s += "/" + _accidentals(names[(c.root + c.bass) % 12], unicode)
+        s += "/" + _accidentals(spell_bass(names[c.root], c.bass, names), unicode)
     return s
 
 

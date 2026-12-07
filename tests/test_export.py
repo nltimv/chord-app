@@ -70,3 +70,56 @@ def test_safe_filename():
     assert safe_filename("../../etc/passwd", "txt") == "etc_passwd.txt"
     assert safe_filename("Héllo wörld?", "cho") == "Héllo wörld.cho"
     assert safe_filename("", "json") == "song.json"
+
+
+# Two bars in A, then two in B flat (the model names every chord with sharps: A#, D#).
+MODULATING = {
+    "duration_s": 8.0,
+    "tempo_bpm": 120.0,
+    "beats_per_bar": 4,
+    "key": {"tonic": "A", "mode": "major", "confidence": 0.8},
+    "keys": [
+        {"start": 0.0, "end": 4.0, "tonic": "A", "mode": "major"},
+        {"start": 4.0, "end": 8.0, "tonic": "A#", "mode": "major"},
+    ],
+    "beats": [i * 0.5 for i in range(16)],
+    "downbeats": [0.0, 2.0, 4.0, 6.0],
+    "chords": [
+        {"start": 0.0, "end": 2.0, "label": "A:maj"},
+        {"start": 2.0, "end": 4.0, "label": "E:7"},
+        {"start": 4.0, "end": 5.0, "label": "A#:maj"},
+        {"start": 5.0, "end": 6.0, "label": "D#:maj"},
+        {"start": 6.0, "end": 8.0, "label": "F:7/3"},
+    ],
+}
+
+
+def test_chords_are_spelled_in_the_local_key():
+    out = export(parse_sheet(MODULATING), "txt", "T", ExportOptions())
+    assert "Key: A → Bb" in out
+    assert "Key change: Bb" in out
+    assert "A#" not in out and "D#" not in out
+    assert "| Bb    .     Eb    .     |" in out
+    assert "F7/A" in out
+    # The change comes before bar 3, not before bar 1.
+    lines = out.splitlines()
+    change = next(i for i, line in enumerate(lines) if "Key change" in line)
+    assert lines[change + 1].lstrip().startswith("3")
+
+
+def test_chordpro_marks_the_key_change():
+    out = export(parse_sheet(MODULATING), "chordpro", "T", ExportOptions(transpose=-1))
+    keys = [line for line in out.splitlines() if line.startswith("{key:")]
+    assert keys == ["{key: Ab}", "{key: A}"]
+    assert out.count("{start_of_grid") == 2
+    assert "| Ab . . . | Eb7 . . . |" in out
+    assert "| A . D . | E7/G# . . . |" in out
+    assert out.index("{key: A}") < out.index("| A . D .")
+
+
+def test_json_transposes_every_key():
+    out = json.loads(export(parse_sheet(MODULATING), "json", "T", ExportOptions(transpose=2)))
+    sheet = parse_sheet(out["sheet"])
+    assert [k.tonic for k in sheet.keys] == ["B", "C"]
+    assert sheet.key.tonic == "B"
+    assert [c["name"] for c in out["shapes"]][2:4] == ["C", "F"]

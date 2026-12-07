@@ -30,7 +30,17 @@
     {"label": "F#:min", "key": {"tonic": "A", "mode": "minor"}, "unicode": true, "expected": "F♯m"},
     {"label": "G#:dim", "key": {"tonic": "A", "mode": "minor"}, "unicode": true, "expected": "G♯dim"},
     {"label": "G#:maj", "key": {"tonic": "C", "mode": "major"}, "unicode": true, "expected": "A♭"},
-    {"label": "D#:maj", "key": null, "unicode": true, "expected": "E♭"}
+    {"label": "D#:maj", "key": null, "unicode": true, "expected": "E♭"},
+    {"label": "C#:minmaj7/5", "key": null, "unicode": true, "expected": "C♯m(maj7)/G♯"},
+    {"label": "C#:minmaj7/5", "key": null, "unicode": false, "expected": "C#m(maj7)/G#"},
+    {"label": "C#:min/5", "key": {"tonic": "Ab", "mode": "major"}, "unicode": true, "expected": "D♭m/A♭"},
+    {"label": "C#:min/b3", "key": {"tonic": "E", "mode": "major"}, "unicode": true, "expected": "C♯m/E"},
+    {"label": "C#:min/b3", "key": {"tonic": "Ab", "mode": "major"}, "unicode": true, "expected": "D♭m/E"},
+    {"label": "F#:maj/3", "key": null, "unicode": true, "expected": "F♯/A♯"},
+    {"label": "A#:maj/3", "key": null, "unicode": true, "expected": "B♭/D"},
+    {"label": "B:maj/5", "key": {"tonic": "F", "mode": "major"}, "unicode": true, "expected": "B/F♯"},
+    {"label": "D#:maj/3", "key": {"tonic": "E", "mode": "major"}, "unicode": true, "expected": "D♯/G"},
+    {"label": "G:min/b3", "key": {"tonic": "D", "mode": "major"}, "unicode": true, "expected": "Gm/B♭"}
   ],
   "invalid": ["H:maj", "C:min9", "C:maj/12", "", "c:maj", "C:", "Cmaj", "N/3"],
   "key_name": [

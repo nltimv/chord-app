@@ -16,6 +16,8 @@ them quick: click a chord to see what else it might be, pick the right one, save
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
   scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch.
 - **Chord shapes** for guitar and ukulele (from chords-db) and piano, with a left-handed option.
+- **Key changes**: where a song changes key, the grid and the timeline say so, and chords are
+  named in the key they are in (B♭, not A♯, after a step up from A).
 - **Transpose**, **capo** (with a suggestion for open shapes, such as "Capo 2: play G, C, D, Em"),
   and **simple chords** (on by default: G7 shows as G, Am7 as Am).
 - **Fix chords**: the model's alternatives first, or any root and chord type; change a whole chord
