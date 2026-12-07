@@ -142,8 +142,9 @@ scripts/check_chart.sh
 server with the mock analyzer and runs at desktop and phone size. `scripts/check_chart.sh` lints and
 validates the Helm chart (it needs helm and kubeconform); `scripts/test_chart.sh IMAGE` installs it
 into a [kind](https://kind.sigs.k8s.io/) cluster (`kind create cluster --name chordlark`) and checks
-it there. `chordlark eval` scores the
-chords against `.lab` files with mir_eval.
+it there. `chordlark eval` scores the chords found against known ones: the songs you marked as
+checked in the app (`--library`) or a folder of songs with `.lab` files; see
+[Measuring it yourself](docs/accuracy.md#measuring-it-yourself).
 
 ## License
 

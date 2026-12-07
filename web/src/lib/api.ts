@@ -82,6 +82,9 @@ export const api = {
   saveChords: (songId: string, sheet: ChordSheet, version: number) =>
     request<ChordsView>("PUT", `/api/songs/${encodeURIComponent(songId)}/chords`, sheet,
       { "If-Match": String(version) }),
+  setChecked: (songId: string, checked: boolean, version: number) =>
+    request<ChordsView>("PUT", `/api/songs/${encodeURIComponent(songId)}/chords/checked`, { checked },
+      { "If-Match": String(version) }),
   resetChords: (songId: string, version: number) =>
     request<ChordsView>("DELETE", `/api/songs/${encodeURIComponent(songId)}/chords/edits`,
       undefined, { "If-Match": String(version) }),
