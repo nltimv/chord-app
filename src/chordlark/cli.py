@@ -118,7 +118,8 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print(json.dumps({"overall": report.overall(), "songs": report.songs,
                           "seconds": report.seconds}, indent=2))
     else:
-        print(f"\n{len(report.seconds)} songs, share of time right:")
+        n = len(report.seconds)
+        print(f"\n{n} song{'' if n == 1 else 's'}, share of time right:")
         print(report.table())
     return 0
 

@@ -47,9 +47,11 @@ Nothing is sent anywhere; everything runs on your CPU.
 - Major and minor chords. With **Simple chords** on (the default), most remaining errors are about
   the extras (7, sus4, and so on), which simple mode hides anyway.
 
-On generated test songs (clean synthesised chords with drums) every bar comes out right at both
-levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no public number for
-"your songs".
+On public test songs, *Standard* has the root and major/minor right about 80 % of the time on
+solo acoustic guitar recordings (GuitarSet) and about 94 % on generated full-band songs (AAM); on
+simple generated songs (clean synthesised chords with drums) every bar comes out right. See
+[phase0.md](phase0.md#accuracy-work). Your songs may do better or worse; you can
+[measure it yourself](#measuring-it-yourself).
 
 ## What tends to go wrong
 
@@ -134,12 +136,12 @@ With `--compare` it also shows the chords found as before tuning correction and 
 *Fast*. Two of the changes (**+ shifted**, the song also heard a semitone up and down; **+
 repeats**, repeated sections sharing their evidence) are used by no level, because they did not
 help on the test songs, but they may on yours. `--json` prints every score. It takes about as long
-as analysing the songs (with `--compare`, about three times as long), so run it when the app is
-quiet.
+as analysing the songs again (`--compare` adds a few seconds per song: the beat is found once),
+so run it when the app is quiet.
 
 Checking starts from the chords that were found, so where a chord could go either way you have
 probably kept the one you were shown. Songs analysed with an older version give its way of
 finding chords (the **before** row) a small head start.
 
 `chordlark eval DIR` does the same for a folder of audio files with a `.lab` file of the same
-name (Harte chord labels, as in the Isophonics, Billboard and GuitarSet datasets).
+name (Harte chord labels, as in the Isophonics and Billboard datasets).

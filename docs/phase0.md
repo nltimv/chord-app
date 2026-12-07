@@ -53,9 +53,9 @@ Tempo: the median beat interval is quantised by beat_this's 20 ms frames (140 BP
 
 ## Choices
 
-- **Chords:** ChordMini's BTC-CL checkpoint at every level. Same network and speed as BTC, the
-  paper reports +1.55% and our checks agree it is at least as good. The original BTC weights are
-  still fetched and selectable (`chord_model="btc"`) for comparisons with `chordlark eval`.
+- **Chords:** ChordMini's BTC-CL checkpoint at Fast. Same network and speed as BTC, the paper
+  reports +1.55% and our checks agree it is at least as good. Standard averages BTC-CL and the
+  original BTC weights, and both levels correct for tuning (see [Accuracy work](#accuracy-work)).
 - **Beats:** `small0` at Fast, `final0` at Standard. small0 is only about 30% faster on this CPU.
 - **Windows:** BTC runs on 108-frame windows that overlap by half; outputs are blended with a
   taper so each frame is decided mostly by windows where it sits near the middle.
@@ -94,3 +94,64 @@ Tempo: the median beat interval is quantised by beat_this's 20 ms frames (140 BP
   found at the right bar and no song without one got one. With 30 % of the chords replaced at
   random and noise added to the pitch content, 3 of 260 runs went wrong (two extra changes, one
   missed); 83 % of the changes found were on the right bar and 94 % within one bar.
+
+## Accuracy work
+
+Measured on 2026-12-07 (same machine) before turning anything on: three ideas for better chords,
+each on its own and together. Test songs, used locally and not part of the repository:
+
+- **GuitarSet** (Xi et al., ISMIR 2018, CC BY 4.0): 156 comping clips, solo acoustic guitar in
+  five styles (bossa nova, funk, jazz, rock, singer-songwriter), 80 minutes, with the chords the
+  players read: major, minor, 7 and m7♭5. Real recordings, but no band. The guitars
+  are tuned up to 19 cents sharp (median +8).
+- **AAM** (Ostermann et al., 2023, CC BY 4.0), its first 20 songs: generated full-band songs
+  (drums, bass, keys, guitars, a melody), 52 minutes, major and minor chords exact to the beat.
+  In tune.
+- **AAM detuned**: the same 20 songs played 40 cents sharp or 35 cents flat (every other song),
+  by resampling.
+
+Share of time right as `chordlark eval` scores it (its majmin and root scores match mir_eval's to
+the hundredth of a percent on these songs; a test checks they agree). Beats from Standard's beat
+finder in every row; simple / majmin:
+
+| Chords found with | GuitarSet | AAM | AAM detuned |
+|---|---|---|---|
+| BTC-CL (as before) | 78.3 / 79.8 | 93.0 / 92.6 | 90.4 / 90.2 |
+| BTC-CL + tuning correction (**Fast now**) | 78.2 / 79.8 | 92.9 / 92.6 | 93.2 / 92.9 |
+| Original BTC instead of BTC-CL | 78.0 / 79.5 | 94.1 / 93.9 | |
+| BTC-CL and BTC averaged | 78.4 / 79.9 | 93.9 / 93.6 | 91.6 / 91.6 |
+| BTC-CL and BTC averaged + tuning correction (**Standard now**) | 78.7 / 80.4 | 93.9 / 93.6 | 93.8 / 93.5 |
+| BTC-CL, also heard a semitone up and down | 77.6 / 79.2 | 93.7 / 93.5 | 90.7 / 90.7 |
+| Both models, each also a semitone up and down | 77.5 / 79.3 | 94.2 / 94.0 | |
+| BTC-CL + repeated sections pooled | 78.7 / 80.1 | 92.4 / 92.1 | 90.4 / 90.2 |
+
+What this says, and what was done:
+
+- **Differences on songs in tune are small**, about a point either way, and they go up for some
+  songs and down for others (Standard now against before on GuitarSet: 46 clips better, 36
+  worse, by more than half a point majmin). Half a point is within the noise.
+- **Tuning correction** (both levels): the peaks of an 8192-point spectrum, placed between bins
+  by a parabola, are compared with the nearest equal-tempered note; the loudness-weighted average
+  of the offsets (taken as angles, so +49 and −49 cents agree) moves the constant-Q bins. It finds
+  a resampled song's detuning to within 2 cents and takes under 0.1 s. Neutral in tune, as it
+  should be; on the detuned songs it brings the score back to where it is in tune (90.4 → 93.2).
+- **Two models averaged** (Standard): the only change that lost on neither set. With tuning
+  correction, +0.4 / +0.6 on GuitarSet, +0.9 / +1.0 on AAM, +3.4 / +3.3 detuned. The chord step
+  for a 4-minute song goes from 0.54 to 0.87 s; finding the beat takes 7.7 s, so the whole
+  analysis is no slower that one can tell.
+- **Heard a semitone up and down** (the spectrogram moved by one semitone each way, the answers
+  moved back, everything averaged): better on AAM, worse on GuitarSet, and three times the chord
+  step. Not used. The original BTC weights on their own are best on AAM but below BTC-CL on
+  GuitarSet. Not used alone.
+- **Repeated sections pooled** (each beat's chord probabilities averaged with the same beat in
+  sections a whole number of bars away whose chords, over four bars, are heard much the same,
+  where the beats' pitch content is alike too): it finds repeats well, 96 to 99 % of the beats it
+  pairs have the same chord in the reference, but there is little to fix. Where the model mishears
+  a chorus, it mostly mishears every repeat the same way: on AAM only 39 of 3723 pairs had one
+  beat heard right and the other wrong, while 126 joined a rightly heard beat to a different
+  chord. It helped on GuitarSet (+0.4) and hurt on AAM (−0.6); with stricter matching (0.9 instead
+  of 0.8) it changed almost nothing on either, and looser matching (0.7, or two bars instead of
+  four) pairs more beats whose chords differ. Not used.
+
+Shifted runs and repeats stay in `chordlark eval --compare`, which can show whether they help on
+your own checked songs.
