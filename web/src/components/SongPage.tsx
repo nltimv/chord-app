@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, ApiError } from "../lib/api";
 import { Clock, useClock } from "../lib/clock";
-import { keyChanges, makeNamer, soundingKeys, type Namer } from "../lib/display";
+import { keyMarks, makeNamer, soundingKeys, type Namer } from "../lib/display";
 import { formatDate, formatTime } from "../lib/format";
+import { addKeyChange, keyRegions, moveKeyChange, regionAt, removeKeyChange, setRegionKey } from "../lib/keys";
 import { loadPrefs, savePrefs, type SongPrefs } from "../lib/prefs";
 import {
   chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, removeChange, setLabel, splitAt,
@@ -14,6 +15,7 @@ import { AnalysisProgress, FindChords } from "./AnalysisPanel";
 import BarGrid from "./BarGrid";
 import ChordEditor, { type Selection } from "./ChordEditor";
 import Controls from "./Controls";
+import KeyEditor from "./KeyEditor";
 import { DiagramStrip, LargeDiagram } from "./Diagrams";
 import ExportMenu from "./ExportMenu";
 import { MediaView, NowPlaying, Transport } from "./Player";
@@ -22,7 +24,7 @@ import { Banner, BottomSheet, Spinner, useMediaQuery } from "./ui";
 
 type Config = NonNullable<SessionInfo["config"]>;
 
-const ACCURACY = "Chords are detected automatically. Some may be wrong — click one to fix it.";
+const ACCURACY = "Chords and keys are detected automatically. Some may be wrong — click one to fix it.";
 
 export default function SongPage({ songId, config }: { songId: string; config: Config }) {
   const [song, setSong] = useState<SongDetail | null>(null);
@@ -32,6 +34,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const [undo, setUndo] = useState<ChordSheet[]>([]);
   const [prefs, setPrefsState] = useState<SongPrefs>(() => loadPrefs(songId));
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [keySel, setKeySel] = useState<number | null>(null); // the key region being edited
   const [following, setFollowing] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -77,7 +80,9 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const sheetKey = sheet?.key ?? null;
   const sheetKeys = sheet?.keys;
   const namer = useMemo(() => makeNamer({ key: sheetKey, keys: sheetKeys }, display), [sheetKey, sheetKeys, display]);
-  const changes = useMemo(() => keyChanges(sheetKeys, display.transpose), [sheetKeys, display.transpose]);
+  const duration = sheet?.duration_s ?? 0;
+  const marks = useMemo(() => keyMarks({ key: sheetKey, keys: sheetKeys, duration_s: duration }, display.transpose),
+    [sheetKey, sheetKeys, duration, display.transpose]);
   const bars = useMemo(() => (sheet ? gridBars(sheet).bars : []), [sheet]);
 
   // ---- editing --------------------------------------------------------------------------------
@@ -96,6 +101,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       const prev = u[u.length - 1];
       setDraft(prev === saved ? null : prev);
       setSelection(null);
+      setKeySel(null);
       return u.slice(0, -1);
     });
   }, [saved]);
@@ -105,6 +111,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     setDraft(null);
     setUndo([]);
     setSelection(null);
+    setKeySel(null);
   };
 
   const save = async (version = view?.version ?? 0) => {
@@ -139,6 +146,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     setUndo([]);
     setConflict(false);
     setSelection(null);
+    setKeySel(null);
     await load();
   };
 
@@ -158,6 +166,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       setDraft(null);
       setUndo([]);
       setSelection(null);
+      setKeySel(null);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setConflict(true);
       else setSaveError((e as Error).message);
@@ -172,6 +181,8 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       setView(v);
       setDraft(null);
       setUndo([]);
+      setSelection(null);
+      setKeySel(null);
       setAgainOpen(false);
     } catch (e) {
       setSaveError((e as Error).message);
@@ -194,7 +205,12 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const pick = useCallback((t: number) => {
     clock.seek(t);
     if (sheet) setSelection({ chord: chordIndexAt(sheet.chords, t), t });
+    setKeySel(null);
   }, [clock, sheet]);
+  const pickKey = useCallback((i: number) => {
+    setKeySel(i);
+    setSelection(null);
+  }, []);
 
   const playing = useClock(clock, (c) => c.playing);
   useEffect(() => {
@@ -308,12 +324,28 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       onRemoveChange={() => {
         const next = edit((s) => removeChange(s, selectedChord.chord));
         if (next) setSelection({ chord: chordIndexAt(next.chords, selectedChord.t), t: selectedChord.t });
+      }}
+      onNewKey={addKeyChange(sheet, selectedChord.t) === sheet ? null : () => {
+        const next = edit((s) => addKeyChange(s, selectedChord.t));
+        if (!next) return;
+        setSelection(null);
+        setKeySel(regionAt(keyRegions(next), selectedChord.t));
       }} />
   );
+  const keyEditor = keySel !== null && sheet && keySel < keyRegions(sheet).length && (
+    <KeyEditor key={keySel} sheet={sheet} index={keySel} transpose={display.transpose}
+      onClose={() => setKeySel(null)}
+      onSet={(tonic, mode) => edit((s) => setRegionKey(s, keySel, tonic, mode))}
+      onMove={(t) => edit((s) => moveKeyChange(s, keySel, t))}
+      onRemove={() => {
+        edit((s) => removeKeyChange(s, keySel));
+        setKeySel(null);
+      }} />
+  );
+  const panel = editor || keyEditor;
 
   const meta = [
     formatTime(song.duration_s),
-    sheet?.key || song.key ? `Key ${soundingKeys(sheet ?? { key: song.key }, 0)}` : null,
     sheet?.tempo_bpm ?? song.tempo_bpm ? `${Math.round((sheet?.tempo_bpm ?? song.tempo_bpm)!)} BPM` : null,
     sheet?.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
     song.kind === "video" ? "Video" : null,
@@ -399,20 +431,20 @@ export default function SongPage({ songId, config }: { songId: string; config: C
           <div className="gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem]">
             <div className="min-w-0">
               {prefs.view === "grid" && sheet.beats.length > 0 ? (
-                <BarGrid sheet={sheet} namer={namer} changes={changes} clock={clock} lowConfidence={config.low_confidence}
-                  selected={selectedChord?.chord ?? null} onPick={pick} following={following} stickyRef={stickyRef} />
+                <BarGrid sheet={sheet} namer={namer} keys={marks} selectedKey={keySel} onPickKey={pickKey}
+                  clock={clock} lowConfidence={config.low_confidence} selected={selectedChord?.chord ?? null} onPick={pick} following={following} stickyRef={stickyRef} />
               ) : (
                 <>
                   {sheet.beats.length === 0 && <p className="mb-2 text-sm text-stone-500">No steady beat was found, so there's no bar grid for this song.</p>}
                   <div className="print:hidden">
-                    <Timeline sheet={sheet} namer={namer} changes={changes} clock={clock} lowConfidence={config.low_confidence}
-                      selected={selectedChord?.chord ?? null} onPick={pick} following={following}
+                    <Timeline sheet={sheet} namer={namer} keys={marks} selectedKey={keySel} onPickKey={pickKey}
+                      clock={clock} lowConfidence={config.low_confidence} selected={selectedChord?.chord ?? null} onPick={pick} following={following}
                       onUserScroll={() => setFollowing(false)} />
                   </div>
                   {sheet.beats.length > 0 && (
                     <div className="hidden print:block">
-                      <BarGrid sheet={sheet} namer={namer} changes={changes} clock={clock} lowConfidence={config.low_confidence}
-                        selected={null} onPick={pick} following={false} stickyRef={stickyRef} />
+                      <BarGrid sheet={sheet} namer={namer} keys={marks} selectedKey={null} onPickKey={pickKey}
+                        clock={clock} lowConfidence={config.low_confidence} selected={null} onPick={pick} following={false} stickyRef={stickyRef} />
                     </div>
                   )}
                 </>
@@ -430,7 +462,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
             {wide && (
               <aside className="no-print space-y-4 self-start overflow-y-auto lg:sticky"
                 style={{ top: stickyH + 12, maxHeight: `calc(100dvh - ${stickyH + 24}px)` }}>
-                {editor && <div className="card p-4">{editor}</div>}
+                {panel && <div className="card p-4">{panel}</div>}
                 <div className="card space-y-4 p-4">
                   <CurrentDiagram clock={clock} sheet={sheet} display={display} namer={namer} prefs={prefs} />
                   <DiagramStrip chords={strip} current={null} instrument={prefs.instrument} leftHanded={prefs.leftHanded} />
@@ -442,7 +474,8 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       )}
 
       {!wide && (
-        <BottomSheet open={!!editor} onClose={() => setSelection(null)} title="Change chord">{editor}</BottomSheet>
+        <BottomSheet open={!!panel} onClose={() => { setSelection(null); setKeySel(null); }}
+          title={keyEditor ? "Change key" : "Change chord"}>{panel}</BottomSheet>
       )}
       {!wide && sheet && (
         <BottomSheet open={shapesOpen} onClose={() => setShapesOpen(false)} title="Chord shapes">
@@ -467,7 +500,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       {(dirty || saving) && (
         <div className="no-print fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 backdrop-blur dark:border-stone-800 dark:bg-stone-900/95">
           <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-4 py-3">
-            <span className="mr-auto text-sm">You've changed the chords.</span>
+            <span className="mr-auto text-sm">You have unsaved changes.</span>
             <button className="btn-quiet" onClick={undoLast} disabled={!undo.length}>Undo</button>
             <button className="btn-quiet" onClick={discard}>Discard</button>
             <button className="btn-primary" onClick={() => save()} disabled={saving}>{saving && <Spinner />} Save</button>

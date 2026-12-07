@@ -12,13 +12,14 @@ export interface Selection {
   t: number; // the beat that was clicked
 }
 
-export default function ChordEditor({ sheet, selection, namer, display, onSet, onRemoveChange, onClose }: {
+export default function ChordEditor({ sheet, selection, namer, display, onSet, onRemoveChange, onNewKey, onClose }: {
   sheet: ChordSheet;
   selection: Selection;
   namer: Namer;
   display: DisplayOptions;
   onSet: (label: string, fromBeat: boolean) => void;
   onRemoveChange: () => void;
+  onNewKey: (() => void) | null; // null where a new key can't start (such as where one already does)
   onClose: () => void;
 }) {
   const chord = sheet.chords[selection.chord];
@@ -158,6 +159,10 @@ export default function ChordEditor({ sheet, selection, namer, display, onSet, o
         <button className="btn-outline" disabled={selection.chord === 0} onClick={onRemoveChange}
           title="Join this chord to the one before it">
           Remove change
+        </button>
+        <button className="btn-outline" disabled={!onNewKey} onClick={() => onNewKey?.()}
+          title={`Start a key change at ${formatTime(selection.t)}`}>
+          New key from here
         </button>
       </div>
     </div>

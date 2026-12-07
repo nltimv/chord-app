@@ -32,10 +32,19 @@ async function login(page: Page) {
   await expect(page.getByText("Drop a song here")).toBeVisible();
 }
 
-async function closeEditor(page: Page, phone: boolean) {
+async function closeEditor(page: Page, phone: boolean, which = "chord-editor") {
   if (phone) await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
-  else await page.getByTestId("chord-editor").getByRole("button", { name: "Done" }).click();
-  await expect(page.getByTestId("chord-editor")).toBeHidden();
+  else await page.getByTestId(which).getByRole("button", { name: "Done" }).click();
+  await expect(page.getByTestId(which)).toBeHidden();
+}
+
+async function songWithKeyChange(page: Page, title: string) {
+  // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.getByRole("radio", { name: "Fast" }).click();
+  await page.getByRole("button", { name: "Find chords", exact: true }).click();
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
 }
 
 test("upload, find chords, play, transpose, edit, export and print", async ({ page }, info) => {
@@ -52,7 +61,7 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("analysis-progress")).toBeVisible();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
-  await expect(page.getByTestId("key")).toHaveText("Key C");
+  await expect(page.getByTestId("key-mark")).toHaveText(["Key C"]);
 
   // Play: the time moves and the lit beat moves along the grid.
   await page.getByTestId("play").click();
@@ -71,7 +80,7 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await page.getByRole("button", { name: "Transpose up" }).click();
   await expect(page.getByTestId("current-chord")).toHaveText("D");
   await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: A$/);
-  await expect(page.getByTestId("key")).toContainText("Key D (was C)");
+  await expect(page.getByTestId("key-mark")).toHaveText(["Key D"]);
   await page.getByRole("button", { name: "Transpose down" }).click();
   await page.getByRole("button", { name: "Transpose down" }).click();
   await expect(page.getByTestId("current-chord")).toHaveText("C");
@@ -85,7 +94,7 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: Em$/);
   await closeEditor(page, phone);
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("You've changed the chords.")).toBeHidden();
+  await expect(page.getByText("You have unsaved changes.")).toBeHidden();
 
   // The edit is kept after a reload.
   await page.reload();
@@ -144,16 +153,12 @@ test("library search, rename and delete", async ({ page }, info) => {
 
 test("a key change is shown and chords are spelled in the new key", async ({ page }, info) => {
   await login(page);
-  const title = `Key change ${info.project.name}`;
-  // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
-  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("radio", { name: "Fast" }).click();
-  await page.getByRole("button", { name: "Find chords", exact: true }).click();
-  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  await songWithKeyChange(page, `Key change ${info.project.name}`);
 
-  await expect(page.getByTestId("key")).toHaveText("Key C → D♭");
-  await expect(page.getByTestId("key-change")).toHaveText("Key change: D♭");
+  // Each key is shown above the bar it starts in: the first key too.
+  await expect(page.getByTestId("key-mark")).toHaveText(["Key C", "Key D♭"]);
+  await expect(page.locator('[data-bar="0"]').getByTestId("key-mark")).toHaveText("Key C");
+  await expect(page.locator('[data-bar="16"]').getByTestId("key-mark")).toHaveText("Key D♭");
   // Detected as C♯, G♯, A♯m and F♯; written as D♭, A♭, B♭m and G♭.
   await expect(page.locator('[data-beat="64"]')).toHaveAttribute("aria-label", /: D♭$/);
   await expect(page.locator('[data-beat="76"]')).toHaveAttribute("aria-label", /: G♭$/);
@@ -177,6 +182,70 @@ test("a key change is shown and chords are spelled in the new key", async ({ pag
 
   // Transposing moves both keys.
   await page.getByRole("button", { name: "Transpose up" }).click();
-  await expect(page.getByTestId("key")).toContainText("Key D♭ → D (was C → D♭)");
-  await expect(page.getByTestId("key-change")).toHaveText("Key change: D");
+  await expect(page.getByTestId("key-mark")).toHaveText(["Key D♭", "Key D"]);
+
+  // The timeline shows the keys too.
+  await page.getByRole("radio", { name: "Timeline" }).click();
+  await expect(page.getByTestId("timeline").getByTestId("key-mark")).toHaveText(["Key D♭", "Key D"]);
+});
+
+test("keys can be changed, moved, added and removed", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  const title = `Key edit ${info.project.name}`;
+  await login(page);
+  await songWithKeyChange(page, title);
+  const marks = page.getByTestId("key-mark");
+  const editor = page.getByTestId("key-editor");
+  const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
+
+  // The key change into D♭ moves a bar later and back: bar 17's C♯ is spelled in the key it's in.
+  await marks.nth(1).click();
+  await expect(editor).toContainText("D♭ major");
+  await expect(editor).toContainText("From bar 17");
+  await editor.getByRole("button", { name: "Move the key change 1 bar later" }).click();
+  await expect(editor).toContainText("From bar 18");
+  await expect(page.locator('[data-bar="17"]').getByTestId("key-mark")).toHaveText("Key D♭");
+  await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
+  await expect(beat(68)).toHaveAttribute("aria-label", /: A♭$/);
+  await editor.getByRole("button", { name: "Move the key change 1 bar earlier" }).click();
+  await expect(beat(64)).toHaveAttribute("aria-label", /: D♭$/);
+
+  // It's really E minor: chords from bar 17 are spelled in E minor.
+  await editor.getByRole("group", { name: "Key note" }).getByRole("button", { name: "E", exact: true }).click();
+  await editor.getByRole("radio", { name: "Minor" }).click();
+  await expect(marks).toHaveText(["Key C", "Key Em"]);
+  await expect(editor).toContainText("E minor");
+  await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
+  await expect(beat(76)).toHaveAttribute("aria-label", /: F♯$/);
+  await closeEditor(page, phone, "key-editor");
+
+  // The first key starts the song: it can be changed, not moved or removed.
+  await marks.first().click();
+  await expect(editor).toContainText("From the start");
+  await expect(editor.getByRole("button", { name: "Remove key change" })).toHaveCount(0);
+  await expect(editor.getByRole("group", { name: "Move the key change" })).toHaveCount(0);
+  await closeEditor(page, phone, "key-editor");
+
+  // Add a key change at bar 9 from the chord editor, then pick its key.
+  await beat(32).click();
+  await page.getByTestId("chord-editor").getByRole("button", { name: "New key from here" }).click();
+  await expect(page.getByTestId("chord-editor")).toBeHidden();
+  await expect(editor).toContainText("From bar 9");
+  await expect(marks).toHaveText(["Key C", "Key C", "Key Em"]);
+  await editor.getByRole("group", { name: "Key note" }).getByRole("button", { name: "F", exact: true }).click();
+  await expect(marks).toHaveText(["Key C", "Key F", "Key Em"]);
+
+  // Remove it, then undo that.
+  await editor.getByRole("button", { name: "Remove key change" }).click();
+  await expect(editor).toBeHidden();
+  await expect(marks).toHaveText(["Key C", "Key Em"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(marks).toHaveText(["Key C", "Key F", "Key Em"]);
+
+  // Saved keys are kept.
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("You have unsaved changes.")).toBeHidden();
+  await page.reload();
+  await expect(marks).toHaveText(["Key C", "Key F", "Key Em"]);
+  await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
 });

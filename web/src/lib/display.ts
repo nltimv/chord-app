@@ -1,6 +1,7 @@
 // Chord names as shown in the UI, following the same rules as the exports (export.py).
 import { displayLabel, formatChord, formatKey, parseNote, shapeKey, type DisplayOptions } from "./theory";
-import type { ChordSheet, Key, KeyRegion, Mode } from "./types";
+import { keyRegions } from "./keys";
+import type { ChordSheet, Key, Mode } from "./types";
 
 /** The name to show for a label, spelled in the key at time t (the main key without t). */
 export type Namer = (label: string, t?: number) => string;
@@ -77,19 +78,16 @@ export function soundingKeys(sheet: Pick<ChordSheet, "key" | "keys">, transpose:
   return names.join(" → ") || null;
 }
 
-export interface KeyChange {
-  t: number;
-  name: string; // the new key, as it sounds
+export interface KeyMark {
+  index: number; // the key region (see keyRegions)
+  t: number; // where it starts
+  name: string; // its key, as it sounds
 }
 
-/** Where the key changes (not the start of the song), with the new key. */
-export function keyChanges(keys: KeyRegion[] | undefined, transpose: number): KeyChange[] {
-  const out: KeyChange[] = [];
-  let prev: string | null = null;
-  for (const k of keys ?? []) {
+/** A mark for every key, the first one included: where it starts and its name. */
+export function keyMarks(sheet: Pick<ChordSheet, "key" | "keys" | "duration_s">, transpose: number): KeyMark[] {
+  return keyRegions(sheet).flatMap((k, index) => {
     const name = soundingKey(k, transpose);
-    if (name && prev !== null && name !== prev) out.push({ t: k.start, name });
-    if (name) prev = name;
-  }
-  return out;
+    return name ? [{ index, t: k.start, name }] : [];
+  });
 }

@@ -14,9 +14,15 @@ on:
     paths:
       - .github/workflows/release.yml
       - scripts/release_version.sh
+      - tests/test_release_version.py
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    # Named explicitly, bash also runs with pipefail: a failing command in a pipe fails the step.
+    shell: bash
 
 concurrency:
   group: release-${{ github.ref }}
@@ -47,10 +53,13 @@ jobs:
           BUILD: ${{ github.run_number }}
           OWNER: ${{ github.repository_owner }}
         run: |
-          scripts/release_version.sh "$REF" "$BUILD" | tee -a "$GITHUB_OUTPUT"
+          versions=$(scripts/release_version.sh "$REF" "$BUILD")
           owner=$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')
-          echo "image=ghcr.io/$owner/chordlark" | tee -a "$GITHUB_OUTPUT"
-          echo "charts=oci://ghcr.io/$owner/charts" | tee -a "$GITHUB_OUTPUT"
+          {
+            printf '%s\n' "$versions"
+            echo "image=ghcr.io/$owner/chordlark"
+            echo "charts=oci://ghcr.io/$owner/charts"
+          } | tee -a "$GITHUB_OUTPUT"
 
   image:
     name: Image (${{ matrix.platform }})
@@ -72,6 +81,13 @@ jobs:
       IMAGE: ${{ needs.version.outputs.image }}
       FULL: ${{ needs.version.outputs.full }}
     steps:
+      - name: Check the version
+        run: |
+          if [ -z "$FULL" ] || [ -z "$IMAGE" ]; then
+            echo "No version or image name from the version job" >&2
+            exit 1
+          fi
+          echo "Building $IMAGE $FULL"
       - uses: actions/checkout@v5
       - name: Free disk space for the image
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL

@@ -113,6 +113,11 @@
   .print-avoid-break {
     break-inside: avoid;
   }
+  .key-mark {
+    background: transparent !important;
+    color: black !important;
+    box-shadow: none !important;
+  }
   .sticky {
     position: static !important;
   }

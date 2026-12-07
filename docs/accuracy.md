@@ -33,7 +33,7 @@ underline, and makes fixing a chord a two-click job. Treat the result as a first
    scores every bar (with its neighbours) for all keys and only accepts a change that lasts at
    least 8 bars and is clearly better than staying put. Chord names follow the key they are in, so
    a step up from A to B♭ reads B♭, E♭, F rather than A♯, D♯, F. The bar grid and the timeline
-   mark where the key changes, and the exports do too.
+   show the key at the start and where it changes, and the exports mark key changes too.
 
 Nothing is sent anywhere; everything runs on your CPU.
 
@@ -84,6 +84,10 @@ levels; see [phase0.md](phase0.md). Real recordings are harder, and there is no 
   kept but not shown. **From** (a time) changes the chord only
   from the beat you clicked, splitting it in two.
 - **Remove change** joins the chord to the one before it.
+- **New key from here** starts a key change at the beat you clicked.
+- Click a **key** above the grid (or on the timeline) to fix it: choose its **key note** and
+  **major or minor**, **move the key change** by a bar or a beat, or **remove** it, so the key
+  before it carries on. Chord names follow the keys you set.
 - **Save** stores your version; **Back to detected** throws it away. Exports and prints use the
   saved chords.
 

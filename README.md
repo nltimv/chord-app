@@ -16,16 +16,17 @@ them quick: click a chord to see what else it might be, pick the right one, save
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
   scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch.
 - **Chord shapes** for guitar and ukulele (from chords-db) and piano, with a left-handed option.
-- **Key changes**: where a song changes key, the grid and the timeline say so, and chords are
-  named in the key they are in (B♭, not A♯, after a step up from A).
+- **Keys**: the grid and the timeline show the key at the start and at every key change, and
+  chords are named in the key they are in (B♭, not A♯, after a step up from A). Click a key to
+  change it, move the key change or remove it.
 - **Transpose**, **capo** (with a suggestion for open shapes, such as "Capo 2: play G, C, D, Em"),
   and **simple chords** (on by default: G7 shows as G, Am7 as Am, D/F♯ as D).
 - **Slash chords**: where the bass clearly plays another note than the root, the chord is written
   with it (D/F♯, Am/G), shown with simple chords off. Found conservatively; see
   [docs/accuracy.md](docs/accuracy.md).
 - **Fix chords**: the model's alternatives first, or any root, chord type and bass note; change a
-  whole chord or from a beat on; remove a change; move the bar lines by a beat. Undo, save, and
-  "Back to detected" at any time.
+  whole chord or from a beat on; remove a change; start a new key from a beat; move the bar lines
+  by a beat. Undo, save, and "Back to detected" at any time.
 - **Export** a ChordPro chart, plain text or JSON, or print / save as PDF.
 - **Keyboard**: space plays or pauses, ← and → move one bar, Ctrl/⌘+Z undoes an edit.
 - **Experimental**: import from YouTube with yt-dlp (off by default; see
