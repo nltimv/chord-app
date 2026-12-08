@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import time
 from urllib.parse import parse_qs, urlsplit
 
@@ -158,6 +159,25 @@ def test_the_provider_being_down_is_a_plain_failure(sso, provider):
     app.state.auth.oidc.fetch = down
     r = TestClient(app).get("/api/auth/login", follow_redirects=False)
     assert r.status_code == 303 and r.headers["location"] == "/?signin=failed"
+
+
+def test_requests_to_the_provider_say_they_come_from_chordlark(monkeypatch):
+    # Cloudflare's Browser Integrity Check turns away urllib's own "Python-urllib/3.x".
+    from chordlark import oidc
+
+    sent = []
+
+    def urlopen(req, timeout):
+        sent.append(req)
+        return io.BytesIO(b'{"issuer": "https://id.example.test/"}')
+
+    monkeypatch.setattr(oidc.urllib.request, "urlopen", urlopen)
+    out = oidc.http_fetch("https://id.example.test/token", {"code": "x"},
+                          {"Authorization": "Basic abc"})  # fmt: skip
+    assert out == {"issuer": "https://id.example.test/"}
+    assert sent[0].get_header("User-agent").startswith("Chordlark/")
+    assert sent[0].get_header("Authorization") == "Basic abc"
+    assert sent[0].get_header("Accept") == "application/json"
 
 
 @pytest.mark.parametrize(("allow", "claims", "ok"), [
