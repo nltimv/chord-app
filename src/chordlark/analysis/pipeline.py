@@ -19,9 +19,9 @@ from .weights import weights_path
 
 SAMPLE_RATE = 22050
 
-BEAT_MODEL = {Quality.FAST: "beat_this-small0", Quality.STANDARD: "beat_this-final0"}
-# Phase 0 chose ChordMini's BTC-CL checkpoint for every level: same network and speed as BTC,
-# and better results in our checks (docs/phase0.md).
+BEAT_MODEL = "beat_this-final0"
+# Phase 0 chose ChordMini's BTC-CL checkpoint: same network and speed as BTC, and better results
+# in our checks (docs/phase0.md).
 CHORD_MODEL = "btc-cl"
 CHORD_MODEL_NAME = {"btc": "btc-170", "btc-cl": "btc-cl-170"}
 
@@ -44,9 +44,8 @@ class ChordSettings:
 
 
 # Chosen on GuitarSet and on generated full-band songs (docs/phase0.md, "Accuracy work"): tuning
-# correction at both levels; Standard also averages the BTC-CL and the original BTC weights.
+# correction, and the BTC-CL and the original BTC weights averaged.
 LEVELS: dict[Quality, ChordSettings] = {
-    Quality.FAST: ChordSettings(),
     Quality.STANDARD: ChordSettings(models=("btc-cl", "btc")),
 }
 # How chords were found before tuning correction and averaging (for comparisons).
@@ -72,10 +71,10 @@ class RealAnalyzer:
             torch.set_num_threads(self.threads)
         self._torch_ready = True
 
-    def beat_tracker(self, quality: Quality):
+    def beat_tracker(self):
         from .beats import BeatTracker
 
-        name = BEAT_MODEL.get(quality, BEAT_MODEL[Quality.STANDARD])
+        name = BEAT_MODEL
         if name not in self._beats:
             self._beats[name] = BeatTracker(weights_path(self.models_dir, name))
         return name, self._beats[name]
@@ -87,12 +86,11 @@ class RealAnalyzer:
             self._chords[name] = ChordRecognizer(weights_path(self.models_dir, name))
         return self._chords[name]
 
-    def preload(self, qualities: tuple[Quality, ...] = (Quality.FAST, Quality.STANDARD)) -> None:
+    def preload(self) -> None:
         self._setup_torch()
-        for q in qualities:
-            self.beat_tracker(q)
-            for m in LEVELS.get(q, BEFORE).models:
-                self.chord_recognizer(m)
+        self.beat_tracker()
+        for m in LEVELS[Quality.STANDARD].models:
+            self.chord_recognizer(m)
 
     def analyze(
         self,
@@ -118,7 +116,7 @@ class RealAnalyzer:
         check()
 
         on_progress(Stage.BEATS, STAGE_START[Stage.BEATS])
-        beat_name, beats, downbeats = self._find_beats(y, duration, quality)
+        beat_name, beats, downbeats = self._find_beats(y, duration)
         check()
 
         on_progress(Stage.CHORDS, STAGE_START[Stage.CHORDS])
@@ -136,23 +134,22 @@ class RealAnalyzer:
             raise AnalysisError("The song is too short to analyse.")
         return y, duration
 
-    def _find_beats(self, y: np.ndarray, duration: float, quality: Quality
-               ) -> tuple[str, list[float], list[float]]:
-        beat_name, tracker = self.beat_tracker(quality)
+    def _find_beats(self, y: np.ndarray, duration: float) -> tuple[str, list[float], list[float]]:
+        beat_name, tracker = self.beat_tracker()
         beats, downbeats = tracker.track(y, SAMPLE_RATE)
         beats = [t for t in beats if 0 <= t < duration]
         downbeats = [t for t in downbeats if 0 <= t < duration]
         return beat_name, beats, downbeats
 
-    def analyze_variants(self, audio_path: Path, quality: Quality,
+    def analyze_variants(self, audio_path: Path,
                          variants: Mapping[str, ChordSettings]) -> dict[str, ChordSheet]:
-        """One sheet per variant, sharing the work they have in common: the beat (from
-        ``quality``), the features and every model run (for ``chordlark eval --compare``)."""
+        """One sheet per variant, sharing the work they have in common: the beat, the features
+        and every model run (for ``chordlark eval --compare``)."""
         from .recognize import cqt_features, estimate_tuning, frames_from, run_probs
 
         self._setup_torch()
         y, duration = self._decode(audio_path)
-        beat_name, beats, downbeats = self._find_beats(y, duration, quality)
+        beat_name, beats, downbeats = self._find_beats(y, duration)
         feats: dict[bool, tuple[np.ndarray, float]] = {}
         runs: dict[tuple[bool, str, int], np.ndarray] = {}
         out = {}

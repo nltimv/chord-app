@@ -11,7 +11,8 @@ from ..sheet import ChordSheet
 
 
 class Quality(StrEnum):
-    FAST = "fast"
+    # There was also "fast" (a smaller beat model and one chord model) until 0.3: Standard turned
+    # out quick enough for everything. Old analyses keep "fast" in the database.
     STANDARD = "standard"
     BEST = "best"
 
@@ -32,7 +33,7 @@ STAGE_TEXT = {
     Stage.FINISHING: "Finishing",
 }
 
-# Overall progress at the start of each stage, for Fast/Standard. Measured in phase 0: beat
+# Overall progress at the start of each stage, for Standard. Measured in phase 0: beat
 # finding takes about 80% of the time, chords most of the rest (docs/phase0.md).
 STAGE_START = {
     Stage.READING: 0.0,
@@ -43,7 +44,7 @@ STAGE_START = {
 
 # Seconds of analysis per second of song, before any run has been measured on this machine
 # (phase 0, 4 cores). Updated after each run with a moving average.
-DEFAULT_SECONDS_PER_SONG_SECOND = {"fast": 0.03, "standard": 0.04, "best": 1.6}
+DEFAULT_SECONDS_PER_SONG_SECOND = {"standard": 0.04, "best": 1.6}
 
 ProgressFn = Callable[[Stage, float], None]
 CancelFn = Callable[[], bool]

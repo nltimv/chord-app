@@ -35,7 +35,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
             print(f"{STAGE_TEXT[stage]}…", file=sys.stderr)
 
     try:
-        sheet = analyzer.analyze(path, Quality(args.quality), progress, lambda: False)
+        sheet = analyzer.analyze(path, Quality.STANDARD, progress, lambda: False)
     except (AnalysisError, media.MediaError) as e:
         print(str(e), file=sys.stderr)
         return 1
@@ -112,8 +112,8 @@ def _cmd_eval(args: argparse.Namespace) -> int:
         print("Give a folder of songs with .lab files, or --library", file=sys.stderr)
         return 2
     analyzer = get_analyzer(settings.analyzer, settings.models_dir, settings.analysis_threads)
-    variants = compare_variants(args.quality) if args.compare else None
-    report = evaluate(cases, analyzer, args.quality, variants, out=sys.stderr)
+    variants = compare_variants() if args.compare else None
+    report = evaluate(cases, analyzer, "standard", variants, out=sys.stderr)
     if args.json:
         print(json.dumps({"overall": report.overall(), "songs": report.songs,
                           "seconds": report.seconds}, indent=2))
@@ -199,7 +199,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     a = sub.add_parser("analyze", help="find the chords of an audio or video file")
     a.add_argument("file")
-    a.add_argument("--quality", choices=["fast", "standard"], default="standard")
     a.add_argument("--format", choices=["json", "chordpro", "txt"], default="txt")
     a.add_argument("--transpose", type=int, default=0, choices=range(-6, 7), metavar="N")
     a.add_argument("--capo", default="0", choices=[str(i) for i in range(10)] + ["auto"])
@@ -220,7 +219,6 @@ def build_parser() -> argparse.ArgumentParser:
                    help="a folder of audio files with .lab files of the same name")
     e.add_argument("--library", action="store_true",
                    help="the songs marked as checked in the app (in DATA_DIR)")
-    e.add_argument("--quality", choices=["fast", "standard"], default="standard")
     e.add_argument("--compare", action="store_true",
                    help="also score how chords were found before, and each change on its own")
     e.add_argument("--json", action="store_true", help="print every score as JSON")

@@ -19,7 +19,7 @@ def wait_done(c, aid, timeout=30):
 
 def analysed_song(c, media_files):
     song = upload(c, media_files["wav"], "My_Song.wav").json()
-    a = c.post(f"/api/songs/{song['id']}/analyses", json={"quality": "fast"}).json()
+    a = c.post(f"/api/songs/{song['id']}/analyses", json={}).json()
     assert wait_done(c, a["id"])["state"] == "done"
     return song
 
@@ -51,7 +51,7 @@ def test_upload_analyse_sse_chords(client, media_files):
     hist = client.get(f"/api/analyses/{a['id']}/sheet")
     assert hist.status_code == 200 and hist.json()["chords"]
     detail = client.get(f"/api/songs/{song['id']}").json()
-    assert detail["estimates"]["fast"] > 0 and detail["analyses"][0]["id"] == a["id"]
+    assert detail["estimates"]["standard"] > 0 and detail["analyses"][0]["id"] == a["id"]
 
     chords = client.get(f"/api/songs/{song['id']}/chords").json()
     assert chords["version"] == 0 and chords["edited"] is None
@@ -66,8 +66,8 @@ def test_upload_analyse_sse_chords(client, media_files):
 
 def test_second_request_returns_running_analysis(client, media_files):
     song = upload(client, media_files["wav"]).json()
-    a1 = client.post(f"/api/songs/{song['id']}/analyses", json={"quality": "fast"}).json()
-    a2 = client.post(f"/api/songs/{song['id']}/analyses", json={"quality": "fast"}).json()
+    a1 = client.post(f"/api/songs/{song['id']}/analyses", json={}).json()
+    a2 = client.post(f"/api/songs/{song['id']}/analyses", json={}).json()
     if a1["state"] in ("queued", "running"):
         assert a1["id"] == a2["id"] or a2["state"] == "queued"
 
@@ -76,6 +76,14 @@ def test_best_quality_not_yet(client, media_files):
     song = upload(client, media_files["wav"]).json()
     r = client.post(f"/api/songs/{song['id']}/analyses", json={"quality": "best"})
     assert r.status_code == 422
+
+
+def test_fast_is_gone(client, media_files):
+    song = upload(client, media_files["wav"]).json()
+    r = client.post(f"/api/songs/{song['id']}/analyses", json={"quality": "fast"})
+    assert r.status_code == 422
+    assert client.get(f"/api/songs/{song['id']}").json()["analyses"] == []
+    assert list(client.get(f"/api/songs/{song['id']}").json()["estimates"]) == ["standard"]
 
 
 def test_edit_with_versions(client, media_files):

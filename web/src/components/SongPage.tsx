@@ -771,7 +771,8 @@ function History({ song, current, onUse }: { song: SongDetail; current: string |
       <ul className="space-y-1.5 text-sm">
         {song.analyses.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2">
-            <span className="capitalize">{a.quality}</span>
+            {/* Only the analyses from before 0.3 can be anything but Standard (Fast). */}
+            {a.quality !== "standard" && <span className="capitalize">{a.quality}</span>}
             <span className="text-stone-500">{formatDate(a.created_at)}</span>
             <span className="text-stone-500">{stateText[a.state] ?? a.state}{a.seconds ? `, took ${Math.round(a.seconds)} s` : ""}</span>
             {a.state === "done" && a.id === current && <span className="chip">Shown</span>}

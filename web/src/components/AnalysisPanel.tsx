@@ -1,19 +1,13 @@
-// Starting an analysis (Fast or Standard, with an estimate) and following its progress.
+// Starting an analysis (with an estimate of how long it takes) and following its progress.
 import { useEffect, useRef, useState } from "react";
 import { api, followAnalysis } from "../lib/api";
 import { formatEstimate } from "../lib/format";
-import type { Analysis, Quality, SongDetail } from "../lib/types";
-import { Banner, ProgressBar, Segmented, Spinner } from "./ui";
-
-const QUALITY_TEXT: Record<Quality, string> = {
-  fast: "Quicker. Good for a first look.",
-  standard: "Takes a little longer and finds the beat more reliably.",
-};
+import type { Analysis, SongDetail } from "../lib/types";
+import { Banner, ProgressBar, Spinner } from "./ui";
 
 export function FindChords({ song, onStarted, again = false }: {
   song: SongDetail; onStarted: (a: Analysis) => void; again?: boolean;
 }) {
-  const [quality, setQuality] = useState<Quality>("standard");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const latest = song.analyses[0];
@@ -22,7 +16,7 @@ export function FindChords({ song, onStarted, again = false }: {
     setBusy(true);
     setError(null);
     try {
-      onStarted(await api.startAnalysis(song.id, quality));
+      onStarted(await api.startAnalysis(song.id));
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -33,10 +27,8 @@ export function FindChords({ song, onStarted, again = false }: {
   return (
     <div className="space-y-3" data-testid="find-chords">
       {!again && latest?.state === "failed" && <Banner tone="error">{latest.error ?? "Finding the chords failed."}</Banner>}
-      <Segmented<Quality> label="Quality" value={quality} onChange={setQuality}
-        options={[{ value: "fast", label: "Fast" }, { value: "standard", label: "Standard" }]} />
       <p className="text-sm text-stone-600 dark:text-stone-300">
-        {QUALITY_TEXT[quality]} This song takes {formatEstimate(song.estimates?.[quality] ?? 30)}.
+        This song takes {formatEstimate(song.estimates?.standard ?? 30)}.
       </p>
       <button className="btn-primary" onClick={start} disabled={busy}>
         {busy && <Spinner />} {again ? "Find chords again" : "Find chords"}

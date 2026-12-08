@@ -62,11 +62,11 @@ def test_folder_cases_and_a_whole_run(tmp_path, media_files):
     cases = folder_cases(tmp_path)
     assert [c.name for c in cases] == ["song.wav"]
     assert read_lab(tmp_path / "song.lab")[2] == (2.5, 4.5, "G:7")
-    report = evaluate(cases, MockAnalyzer(0), "fast", None)
-    overall = report.overall()["fast"]
+    report = evaluate(cases, MockAnalyzer(0), "standard", None)
+    overall = report.overall()["standard"]
     # The mock finds C then G: right but for the 7 in "exact" (the mock's song is longer).
     assert overall["simple"] is not None and overall["simple"] > 0
-    assert report.variants == ["fast"] and len(report.songs) == 1
+    assert report.variants == ["standard"] and len(report.songs) == 1
 
 
 def test_checked_songs_are_the_library_cases(client, media_files, settings):

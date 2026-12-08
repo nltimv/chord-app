@@ -8,16 +8,16 @@ underline, and makes fixing a chord a two-click job. Treat the result as a first
 
 1. **Reading the song.** ffmpeg decodes the file to mono audio.
 2. **Finding the beat.** [beat_this](https://github.com/CPJKU/beat_this) (JKU Linz, 2024) finds
-   the beats and the downbeats (the first beat of each bar). *Fast* uses its small model,
-   *Standard* its full one. From these Chordlark works out the tempo and whether the song is in
-   3 or 4 (other meters are not detected; the grid then shows beats in groups of four).
+   the beats and the downbeats (the first beat of each bar), with its full model. From these
+   Chordlark works out the tempo and whether the song is in 3 or 4 (other meters are not
+   detected; the grid then shows beats in groups of four).
 3. **Finding the chords.** A BTC transformer (Park et al., ISMIR 2019) with the
    [ChordMini](https://github.com/ptnghia-j/ChordMini) "BTC-CL" weights listens to a
    constant-Q spectrogram and gives, about every 0.09 seconds, a probability for each of 170
    chords: 12 roots × 14 types (major, minor, 7, maj7, m7, 6, m6, sus2, sus4, dim, aug, dim7, m7♭5,
    m(maj7)), "no chord" and "unclear". First, Chordlark measures how far the recording is tuned
    from A = 440 Hz and lines the spectrogram up with that, so a song that is a little sharp or
-   flat is still heard on the right notes. *Standard* also runs the original BTC weights on the
+   flat is still heard on the right notes. Chordlark also runs the original BTC weights on the
    same spectrogram and averages the two models' probabilities: they make different mistakes.
 4. **Fitting chords to the beat.** The probabilities are averaged per beat and smoothed so a chord
    only changes when the evidence is clear (a short flicker costs more than it gains). The start
@@ -47,7 +47,7 @@ Nothing is sent anywhere; everything runs on your CPU.
 - Major and minor chords. With **Simple chords** on (the default), most remaining errors are about
   the extras (7, sus4, and so on), which simple mode hides anyway.
 
-On public test songs, *Standard* has the root and major/minor right about 80 % of the time on
+On public test songs, Chordlark has the root and major/minor right about 80 % of the time on
 solo acoustic guitar recordings (GuitarSet) and about 94 % on generated full-band songs (AAM); on
 simple generated songs (clean synthesised chords with drums) every bar comes out right. See
 [phase0.md](phase0.md#accuracy-work). Your songs may do better or worse; you can
@@ -137,10 +137,10 @@ overall, the share of the song's time where the chord found is right:
 - **bass**: root, chord type and bass note.
 
 With `--compare` it also shows the chords found as before tuning correction and averaging
-(**before**), with each change on its own, and as the level is now; `--quality fast` scores
-*Fast*. Two of the changes (**+ shifted**, the song also heard a semitone up and down; **+
-repeats**, repeated sections sharing their evidence) are used by no level, because they did not
-help on the test songs, but they may on yours. `--json` prints every score. It takes about as long
+(**before**), with each change on its own, and as Chordlark finds them now (**standard now**).
+Two of the changes (**+ shifted**, the song also heard a semitone up and down; **+ repeats**,
+repeated sections sharing their evidence) are not used, because they did not help on the test
+songs, but they may on yours. `--json` prints every score. It takes about as long
 as analysing the songs again (`--compare` adds a few seconds per song: the beat is found once),
 so run it when the app is quiet.
 

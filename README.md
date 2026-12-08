@@ -11,9 +11,9 @@ one), save.
 ## What it does
 
 - **Library**: upload songs (audio or video), search, rename, delete.
-- **Find chords** at two levels: *Fast* for a first look, *Standard* for a steadier beat and two
-  chord models instead of one. Both correct for recordings that are a little sharp or flat. A
-  4-minute song takes about 10 seconds on a 4-core machine (see [docs/phase0.md](docs/phase0.md)).
+- **Find chords**: the beat and the bar lines, then the chords, with two chord models listening
+  together and a correction for recordings that are a little sharp or flat. A 4-minute song takes
+  about 10 seconds on a 4-core machine (see [docs/phase0.md](docs/phase0.md)).
 - **Play along**: the current chord large, the next chord, the beat within the bar, and either a
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
   scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch.
@@ -95,8 +95,8 @@ The same analysis is available without the web app:
 docker compose run --rm -v "$PWD:/songs:ro" chordlark chordlark analyze /songs/song.mp3 --format chordpro
 ```
 
-`chordlark analyze --help` lists the options: `--quality fast|standard`, `--format
-chordpro|txt|json`, `--transpose`, `--capo N|auto`, `--simple`, `--out FILE`.
+`chordlark analyze --help` lists the options: `--format chordpro|txt|json`, `--transpose`,
+`--capo N|auto`, `--simple`, `--out FILE`.
 
 ## Documentation
 

@@ -26,7 +26,6 @@ async function songWithKeyChange(page: Page, title: string) {
   // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("radio", { name: "Fast" }).click();
   await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
 }
@@ -40,8 +39,9 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
-  // Find the chords and watch the progress.
-  await page.getByRole("radio", { name: "Fast" }).click();
+  // Find the chords (there is one level, no choice to make) and watch the progress.
+  await expect(page.getByText(/^This song takes/)).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
   await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("analysis-progress")).toBeVisible();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
@@ -152,7 +152,6 @@ test("chords change from the chosen beat, move by a beat, and can be typed", asy
   await login(page);
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("radio", { name: "Fast" }).click();
   await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
   const beat = (n: number) => page.locator(`[data-beat="${n}"]`);

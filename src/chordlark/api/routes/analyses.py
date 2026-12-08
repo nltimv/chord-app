@@ -22,7 +22,7 @@ KEEPALIVE_S = 15
 
 
 class AnalysisBody(BaseModel):
-    quality: Literal["fast", "standard", "best"] = "standard"
+    quality: Literal["standard", "best"] = "standard"  # "fast" was removed in 0.3
 
 
 @router.post("/songs/{song_id}/analyses", status_code=202)
