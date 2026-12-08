@@ -8,9 +8,9 @@ inside the image); the texts of the model and data licenses are linked here.
 
 | Model | Used for | License | Source |
 |---|---|---|---|
-| BTC chord recognition, large vocabulary (`btc_model_large_voca.pt`) | Comparison and `chord_model="btc"` | MIT, © 2019 Jonggwon Park | <https://github.com/jayg996/BTC-ISMIR19> |
+| BTC chord recognition, large vocabulary (`btc_model_large_voca.pt`) | Finding the chords (averaged with BTC-CL) | MIT, © 2019 Jonggwon Park | <https://github.com/jayg996/BTC-ISMIR19> |
 | ChordMini "BTC-CL" checkpoint (`btc_model_best.pth`) | Finding the chords | MIT, © 2026 ChordMini contributors | <https://github.com/ptnghia-j/ChordMini> |
-| beat_this `final0` and `small0` | Finding the beat (Standard / Fast) | MIT (code and published weights), © 2024 Institute of Computational Perception, JKU Linz | <https://github.com/CPJKU/beat_this> |
+| beat_this `final0` | Finding the beat | MIT (code and published weights), © 2024 Institute of Computational Perception, JKU Linz | <https://github.com/CPJKU/beat_this> |
 
 The exact download URLs (pinned to commits) and checksums are in
 `src/chordlark/analysis/weights.py`.

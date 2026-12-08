@@ -47,12 +47,11 @@ export interface ChordSheet {
 }
 
 export type AnalysisState = "queued" | "running" | "done" | "failed" | "cancelled";
-export type Quality = "fast" | "standard";
 
 export interface AnalysisSummary {
   id: string;
   state: AnalysisState;
-  quality: string;
+  quality: string; // "standard"; "fast" in analyses from before 0.3
   stage: string | null;
   progress: number;
 }
@@ -90,7 +89,7 @@ export interface SongDetail extends Song {
   original_filename: string | null;
   source_url: string | null;
   analyses: Analysis[];
-  estimates: Record<Quality, number>;
+  estimates: { standard: number }; // seconds
 }
 
 export interface ChordsView {

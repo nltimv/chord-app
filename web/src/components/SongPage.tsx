@@ -6,14 +6,14 @@ import { formatDate, formatTime } from "../lib/format";
 import { addKeyChange, keyRegions, moveKeyChange, regionAt, removeKeyChange, setRegionKey } from "../lib/keys";
 import { loadPrefs, savePrefs, type SongPrefs } from "../lib/prefs";
 import {
-  chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, removeChange, setLabel, splitAt,
+  chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, nudgeChord, removeChange, splitAt, stepBeats,
 } from "../lib/sheet";
 import { displayLabel, type DisplayOptions } from "../lib/theory";
 import type { Analysis, ChordSheet, ChordsView, SessionInfo, SongDetail } from "../lib/types";
 import { Link, setNavigationGuard } from "../router";
 import { AnalysisProgress, FindChords } from "./AnalysisPanel";
 import BarGrid from "./BarGrid";
-import ChordEditor, { type Selection } from "./ChordEditor";
+import ChordEditor, { type Entry, type Selection } from "./ChordEditor";
 import Controls from "./Controls";
 import KeyEditor from "./KeyEditor";
 import { DiagramStrip, LargeDiagram } from "./Diagrams";
@@ -24,7 +24,7 @@ import { Banner, BottomSheet, Spinner, Toggle, useMediaQuery } from "./ui";
 
 type Config = NonNullable<SessionInfo["config"]>;
 
-const ACCURACY = "Chords and keys are detected automatically. Some may be wrong — click one to fix it.";
+const ACCURACY = "Chords and keys are detected automatically. Some may be wrong.";
 
 export default function SongPage({ songId, config }: { songId: string; config: Config }) {
   const [song, setSong] = useState<SongDetail | null>(null);
@@ -33,7 +33,10 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const [draft, setDraft] = useState<ChordSheet | null>(null);
   const [undo, setUndo] = useState<ChordSheet[]>([]);
   const [prefs, setPrefsState] = useState<SongPrefs>(() => loadPrefs(songId));
+  const [editing, setEditing] = useState(false); // Edit mode: only then can chords be changed
   const [selection, setSelection] = useState<Selection | null>(null);
+  const [entry, setEntry] = useState<Entry | null>(null); // text typed into the chord box
+  const entryCount = useRef(0);
   const [keySel, setKeySel] = useState<number | null>(null); // the key region being edited
   const [following, setFollowing] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -100,7 +103,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       if (!u.length) return u;
       const prev = u[u.length - 1];
       setDraft(prev === saved ? null : prev);
-      setSelection(null);
+      setSelection((s) => s && { chord: chordIndexAt(prev.chords, s.t), t: s.t });
       setKeySel(null);
       return u.slice(0, -1);
     });
@@ -212,11 +215,15 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   }, [dirty]);
 
   // ---- playback ---------------------------------------------------------------------------------
+  // Clicking a beat plays from there; in Edit mode it also chooses the beat to change.
   const pick = useCallback((t: number) => {
     clock.seek(t);
-    if (sheet) setSelection({ chord: chordIndexAt(sheet.chords, t), t });
+    if (editing && sheet) {
+      setSelection({ chord: chordIndexAt(sheet.chords, t), t });
+      setEntry(null);
+    }
     setKeySel(null);
-  }, [clock, sheet]);
+  }, [clock, sheet, editing]);
   const pickKey = useCallback((i: number) => {
     setKeySel(i);
     setSelection(null);
@@ -244,9 +251,115 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     };
   }, [prefs.view]);
 
-  // Keyboard: space plays or pauses; ←/→ move one bar; Ctrl/Cmd+Z undoes an edit.
-  const keys = useRef({ bars, sheet, undoLast });
-  keys.current = { bars, sheet, undoLast };
+  const setEditMode = (on: boolean) => {
+    setEditing(on);
+    if (!on) {
+      setSelection(null);
+      setKeySel(null);
+      setEntry(null);
+    }
+  };
+
+  // ---- editing from the keyboard ---------------------------------------------------------------
+  const selectedChord = selection && sheet && selection.chord >= 0 && selection.chord < sheet.chords.length ? selection : null;
+
+  /** Choose a beat to change (and play from there). */
+  const choose = (t: number) => {
+    if (!sheet) return;
+    clock.seek(t);
+    setSelection({ chord: chordIndexAt(sheet.chords, t), t });
+    setKeySel(null);
+    setEntry(null);
+    setFollowing(true);
+  };
+  /** The beat at the playhead (a whole second without a beat). */
+  const beatNow = (): number => {
+    if (!sheet?.beats.length) return Math.max(0, Math.floor(clock.time));
+    return sheet.beats[Math.max(0, lastAtOrBefore(sheet.beats, clock.time + 0.02))];
+  };
+  const openEntry = (text: string, select: boolean) => {
+    entryCount.current += 1;
+    setEntry({ text, select, n: entryCount.current });
+  };
+  const setFrom = (sel: Selection, label: string) => {
+    const next = edit((s) => splitAt(s, sel.t, label));
+    if (next) setSelection({ chord: chordIndexAt(next.chords, sel.t), t: sel.t });
+    return next;
+  };
+  /** A typed chord (null: left as it was): set it, then choose the start of the next chord. */
+  const typeChord = (sel: Selection, label: string | null) => {
+    const next = label === null ? sheet : setFrom(sel, label);
+    setEntry(null);
+    if (!next) return;
+    const i = chordIndexAt(next.chords, sel.t);
+    const after = i >= 0 ? next.chords[i + 1] : undefined;
+    if (after) choose(after.start);
+  };
+  const moveChord = (sel: Selection, steps: number) => {
+    const next = edit((s) => nudgeChord(s, sel.chord, steps));
+    if (!next || next === sheet) return;
+    const t = next.chords[sel.chord].start;
+    clock.seek(t);
+    setSelection({ chord: sel.chord, t });
+    setFollowing(true);
+  };
+  const removeChordChange = (sel: Selection) => {
+    const next = edit((s) => removeChange(s, sel.chord));
+    if (next) setSelection({ chord: chordIndexAt(next.chords, sel.t), t: sel.t });
+  };
+
+  /** Edit mode's keys; true if the key was used. */
+  const editKey = (e: KeyboardEvent): boolean => {
+    if (!editing || !sheet) return false;
+    const target = e.target as HTMLElement;
+    const plain = !e.altKey && !e.ctrlKey && !e.metaKey;
+    // A character, also where it takes AltGr or Option (such as [ on many keyboards).
+    const typed = e.key.length === 1 && !e.metaKey && (!e.ctrlKey || e.altKey);
+    const sel = selectedChord;
+    if (typed && /^[a-gn]$/i.test(e.key)) {
+      if (!sel) choose(beatNow());
+      openEntry(e.key.toUpperCase(), false);
+      return true;
+    }
+    if (typed && (e.key === "[" || e.key === "]")) {
+      if (sel) moveChord(sel, e.key === "[" ? -1 : 1);
+      return true;
+    }
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      if (e.altKey || e.ctrlKey || e.metaKey || target.closest("[role=radiogroup]")) return false;
+      if (!selection) {
+        choose(beatNow());
+        return true;
+      }
+      const bar = sheet.beats.length ? sheet.beats_per_bar || 4 : 5;
+      const to = stepBeats(sheet.beats, selection.t, (e.key === "ArrowLeft" ? -1 : 1) * (e.shiftKey ? bar : 1), sheet.duration_s);
+      if (to !== null) choose(to);
+      return true;
+    }
+    if ((e.key === "Delete" || e.key === "Backspace") && plain && sel) {
+      if (sel.chord > 0) removeChordChange(sel);
+      return true;
+    }
+    if (e.key === "Enter" && plain) {
+      // Enter still presses a focused button, except a beat in the grid.
+      if (target.closest("button, a, summary, [role=switch], [role=radio]") && !target.closest("[data-beat]")) return false;
+      if (!sel) choose(beatNow());
+      else openEntry(namer(sheet.chords[sel.chord].label, sheet.chords[sel.chord].start), true);
+      return true;
+    }
+    if (e.key === "Escape" && plain && (selection || keySel !== null)) {
+      setSelection(null);
+      setKeySel(null);
+      setEntry(null);
+      return true;
+    }
+    return false;
+  };
+
+  // Keyboard: space plays or pauses; ←/→ move one bar; Ctrl/Cmd+Z undoes an edit. Edit mode
+  // has its own keys (editKey).
+  const keys = useRef({ bars, sheet, undoLast, editKey });
+  keys.current = { bars, sheet, undoLast, editKey };
   useEffect(() => {
     const typing = (t: HTMLElement) =>
       ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable;
@@ -256,10 +369,14 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     };
     const onKeyDown = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
-      if (e.defaultPrevented || typing(t) || document.querySelector("[aria-modal=true]")) return;
+      if (e.defaultPrevented || typing(t) || document.querySelector("[aria-modal=true]:not([data-keep-keys])")) return;
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         keys.current.undoLast();
+        return;
+      }
+      if (keys.current.editKey(e)) {
+        e.preventDefault();
         return;
       }
       if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -323,18 +440,14 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     load();
   };
 
-  const selectedChord = selection && sheet && selection.chord >= 0 && selection.chord < sheet.chords.length ? selection : null;
-  const editor = selectedChord && sheet && (
+  const editor = editing && selectedChord && sheet && (
     <ChordEditor key={`${selectedChord.chord}:${selectedChord.t}`} sheet={sheet} selection={selectedChord} namer={namer} display={display}
-      onClose={() => setSelection(null)}
-      onSet={(label, fromBeat) => {
-        const next = edit((s) => (fromBeat ? splitAt(s, selectedChord.t, label) : setLabel(s, selectedChord.chord, label)));
-        if (next) setSelection({ chord: chordIndexAt(next.chords, selectedChord.t), t: selectedChord.t });
-      }}
-      onRemoveChange={() => {
-        const next = edit((s) => removeChange(s, selectedChord.chord));
-        if (next) setSelection({ chord: chordIndexAt(next.chords, selectedChord.t), t: selectedChord.t });
-      }}
+      entry={entry}
+      onClose={() => { setSelection(null); setEntry(null); }}
+      onSet={(label) => setFrom(selectedChord, label)}
+      onType={(label) => typeChord(selectedChord, label)}
+      onMove={(steps) => moveChord(selectedChord, steps)}
+      onRemoveChange={() => removeChordChange(selectedChord)}
       onNewKey={addKeyChange(sheet, selectedChord.t) === sheet ? null : () => {
         const next = edit((s) => addKeyChange(s, selectedChord.t));
         if (!next) return;
@@ -342,7 +455,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
         setKeySel(regionAt(keyRegions(next), selectedChord.t));
       }} />
   );
-  const keyEditor = keySel !== null && sheet && keySel < keyRegions(sheet).length && (
+  const keyEditor = editing && keySel !== null && sheet && keySel < keyRegions(sheet).length && (
     <KeyEditor key={keySel} sheet={sheet} index={keySel} transpose={display.transpose}
       onClose={() => setKeySel(null)}
       onSet={(tonic, mode) => edit((s) => setRegionKey(s, keySel, tonic, mode))}
@@ -413,10 +526,14 @@ export default function SongPage({ songId, config }: { songId: string; config: C
           <div className="print-only">
             <PrintHeader sheet={sheet} display={display} />
           </div>
-          <Controls sheet={sheet} prefs={prefs} setPrefs={setPrefs} onMoveBars={(d) => edit((s) => moveBarLines(s, d))} />
-          <p className="no-print text-sm text-stone-600 dark:text-stone-300">
-            {ACCURACY} <span className="unsure">Dotted</span> chords are the least certain.
-          </p>
+          <Controls sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
+          <div className="no-print flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <p className="text-sm text-stone-600 dark:text-stone-300">
+              {ACCURACY} {!editing && "Turn on Edit mode to fix them. "}<span className="unsure">Dotted</span> chords are the least certain.
+            </p>
+            <Toggle label="Edit mode" checked={editing} onChange={setEditMode} />
+          </div>
+          {editing && <EditBar sheet={sheet} onMoveBars={(d) => edit((s) => moveBarLines(s, d))} />}
 
           {conflict && (
             <Banner tone="warn" action={
@@ -448,20 +565,20 @@ export default function SongPage({ songId, config }: { songId: string; config: C
           <div className="gap-6 lg:grid lg:grid-cols-[minmax(0,1fr)_19rem]">
             <div className="min-w-0">
               {prefs.view === "grid" && sheet.beats.length > 0 ? (
-                <BarGrid sheet={sheet} namer={namer} keys={marks} selectedKey={keySel} onPickKey={pickKey}
-                  clock={clock} lowConfidence={config.low_confidence} selected={selectedChord?.chord ?? null} onPick={pick} following={following} stickyRef={stickyRef} />
+                <BarGrid sheet={sheet} namer={namer} keys={marks} selectedKey={keySel} onPickKey={editing ? pickKey : null}
+                  clock={clock} lowConfidence={config.low_confidence} selection={editing ? selectedChord : null} onPick={pick} following={following} stickyRef={stickyRef} />
               ) : (
                 <>
                   {sheet.beats.length === 0 && <p className="mb-2 text-sm text-stone-500">No steady beat was found, so there's no bar grid for this song.</p>}
                   <div className="print:hidden">
-                    <Timeline sheet={sheet} namer={namer} keys={marks} selectedKey={keySel} onPickKey={pickKey}
-                      clock={clock} lowConfidence={config.low_confidence} selected={selectedChord?.chord ?? null} onPick={pick} following={following}
+                    <Timeline sheet={sheet} namer={namer} keys={marks} selectedKey={keySel} onPickKey={editing ? pickKey : null}
+                      clock={clock} lowConfidence={config.low_confidence} selection={editing ? selectedChord : null} onPick={pick} following={following}
                       onUserScroll={() => setFollowing(false)} />
                   </div>
                   {sheet.beats.length > 0 && (
                     <div className="hidden print:block">
-                      <BarGrid sheet={sheet} namer={namer} keys={marks} selectedKey={null} onPickKey={pickKey}
-                        clock={clock} lowConfidence={config.low_confidence} selected={null} onPick={pick} following={false} stickyRef={stickyRef} />
+                      <BarGrid sheet={sheet} namer={namer} keys={marks} selectedKey={null} onPickKey={null}
+                        clock={clock} lowConfidence={config.low_confidence} selection={null} onPick={pick} following={false} stickyRef={stickyRef} />
                     </div>
                   )}
                 </>
@@ -491,8 +608,8 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       )}
 
       {!wide && (
-        <BottomSheet open={!!panel} onClose={() => { setSelection(null); setKeySel(null); }}
-          title={keyEditor ? "Change key" : "Change chord"}>{panel}</BottomSheet>
+        <BottomSheet open={!!panel} onClose={() => { setSelection(null); setKeySel(null); setEntry(null); }}
+          title={keyEditor ? "Change key" : "Change chord"} keepKeys={!!editor}>{panel}</BottomSheet>
       )}
       {!wide && sheet && (
         <BottomSheet open={shapesOpen} onClose={() => setShapesOpen(false)} title="Chord shapes">
@@ -524,6 +641,47 @@ export default function SongPage({ songId, config }: { songId: string; config: C
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Shown in Edit mode: what to click, moving the bar lines, and the keys. */
+function EditBar({ sheet, onMoveBars }: { sheet: ChordSheet; onMoveBars: (delta: number) => void }) {
+  const shortcuts: [string, string][] = [
+    ["← →", "The beat before or after (with Shift: a bar)"],
+    ["A–G, N", "Type a chord (Am, F♯7, B♭/D, or N for no chord), then Enter: it changes from the chosen beat on, and the next chord is chosen"],
+    ["Enter", "Retype the chosen chord"],
+    ["[ ]", "Start the chord a beat earlier or later"],
+    ["Delete", "Join the chord to the one before it"],
+    ["Esc", "Close the editor"],
+    ["Space", "Play or pause"],
+    ["Ctrl/⌘ Z", "Undo"],
+  ];
+  return (
+    <div className="no-print card space-y-3 p-3" data-testid="edit-bar">
+      <p className="text-sm text-stone-600 dark:text-stone-300">
+        Click a beat to change the chord from there on, or a key to change it. Nothing is kept until you save.
+      </p>
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+        {sheet.beats_per_bar && (
+          <div className="flex items-center gap-1" role="group" aria-label="Move bar lines">
+            <span className="mr-1 text-sm text-stone-600 dark:text-stone-300">Move bar lines</span>
+            <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(-1)} aria-label="Move bar lines one beat earlier">← 1 beat</button>
+            <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(1)} aria-label="Move bar lines one beat later">1 beat →</button>
+          </div>
+        )}
+        <details className="text-sm">
+          <summary className="cursor-pointer select-none py-1.5 text-stone-600 dark:text-stone-300">Keyboard shortcuts</summary>
+          <dl className="mt-1 grid max-w-xl grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+            {shortcuts.map(([k, what]) => (
+              <div key={k} className="contents">
+                <dt><kbd className="whitespace-nowrap rounded border border-stone-300 px-1.5 font-mono text-xs dark:border-stone-700">{k}</kbd></dt>
+                <dd className="text-stone-600 dark:text-stone-300">{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      </div>
     </div>
   );
 }
@@ -613,7 +771,8 @@ function History({ song, current, onUse }: { song: SongDetail; current: string |
       <ul className="space-y-1.5 text-sm">
         {song.analyses.map((a) => (
           <li key={a.id} className="flex flex-wrap items-center gap-2">
-            <span className="capitalize">{a.quality}</span>
+            {/* Only the analyses from before 0.3 can be anything but Standard (Fast). */}
+            {a.quality !== "standard" && <span className="capitalize">{a.quality}</span>}
             <span className="text-stone-500">{formatDate(a.created_at)}</span>
             <span className="text-stone-500">{stateText[a.state] ?? a.state}{a.seconds ? `, took ${Math.round(a.seconds)} s` : ""}</span>
             {a.state === "done" && a.id === current && <span className="chip">Shown</span>}

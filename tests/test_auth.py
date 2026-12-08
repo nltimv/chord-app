@@ -63,6 +63,38 @@ def test_csrf_required_for_changes(client):
                         headers={"x-csrf-token": token}).status_code == 404
 
 
+@pytest.mark.parametrize("cookie", [None, "x" * 32])
+def test_a_lost_or_replaced_csrf_cookie_does_not_block_changes(client, cookie):
+    """Browsers forget cookies without an expiry when they restart but keep the 30-day session
+    cookie; another app on the same host can overwrite the cookie. Neither may block changes."""
+    token = client.headers["x-csrf-token"]
+    domain = next(c.domain for c in client.cookies.jar if c.name == "chordlark_csrf")
+    client.cookies.delete("chordlark_csrf")
+    if cookie:
+        client.cookies.set("chordlark_csrf", cookie, domain=domain)
+    # The page still has the session's token: that is what counts.
+    assert client.patch("/api/songs/x", json={"title": "a"}).status_code == 404
+    # Loading the page again gives the same token and puts the cookie back.
+    assert client.get("/api/session").json()["csrf_token"] == token
+    assert client.cookies.get("chordlark_csrf") == token
+    assert client.patch("/api/songs/x", json={"title": "a"}).status_code == 404
+    # A token that isn't the session's is still refused.
+    assert client.patch("/api/songs/x", json={"title": "a"},
+                        headers={"x-csrf-token": cookie or "y" * 32}).status_code == 403
+
+
+def test_logging_in_gives_a_new_csrf_token(make_client):
+    c = make_client(login=False)
+    before = c.get("/api/session").json()["csrf_token"]
+    assert do_login(c).status_code == 200
+    after = c.get("/api/session").json()["csrf_token"]
+    assert after != before and c.cookies.get("chordlark_csrf") == after
+    assert c.patch("/api/songs/x", json={"title": "a"},
+                   headers={"x-csrf-token": before}).status_code == 403
+    assert c.patch("/api/songs/x", json={"title": "a"},
+                   headers={"x-csrf-token": after}).status_code == 404
+
+
 def test_login_needs_csrf(make_client):
     c = make_client(login=False)
     c.get("/api/session")

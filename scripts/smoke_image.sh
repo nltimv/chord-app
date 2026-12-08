@@ -12,7 +12,7 @@ from pathlib import Path
 from chordlark.synth import synth_song, write_wav
 s = synth_song((\"D:maj\", \"B:min\", \"G:maj\", \"A:7\"), bpm=100, bars=8)
 write_wav(Path(\"/tmp/song.wav\"), s.audio, s.sr)
-" && chordlark analyze /tmp/song.wav --quality standard --format txt -q
+" && chordlark analyze /tmp/song.wav --format txt -q
 ' | tee /tmp/chordlark-smoke.txt
 grep -q "Key: D" /tmp/chordlark-smoke.txt
 grep -q "Bm" /tmp/chordlark-smoke.txt

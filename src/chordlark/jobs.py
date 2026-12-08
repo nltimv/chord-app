@@ -28,7 +28,7 @@ from .db import Database, now
 log = logging.getLogger("chordlark.jobs")
 
 CANCEL_GRACE_S = 3.0
-CRASH_MESSAGE = "The analysis stopped unexpectedly. Try again, or try Fast quality."
+CRASH_MESSAGE = "The analysis stopped unexpectedly. Try again."
 TIMEOUT_MESSAGE = "The analysis took too long and was stopped."
 GENERIC_MESSAGE = "Something went wrong while analysing this song."
 

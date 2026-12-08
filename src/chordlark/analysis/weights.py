@@ -55,14 +55,6 @@ WEIGHTS: dict[str, Weights] = {
             "MIT",
             81058141,
         ),
-        Weights(
-            "beat_this-small0",
-            "beat_this-small0.ckpt",
-            f"{_BEAT_THIS}/small0.ckpt",
-            "6074be2c4d490c5f6101fcc374a1ec72ae93456e23bb6019783b849f5dc7d47b",
-            "MIT",
-            8451101,
-        ),
     ]
 }
 

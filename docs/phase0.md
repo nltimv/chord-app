@@ -4,6 +4,11 @@ Measured on 2026-12-06 in a cloud container: 4 vCPUs (x86-64), 15 GB RAM, no GPU
 torch 2.11.0+cpu. Your machine will differ; the app measures itself after each run and updates
 its estimates.
 
+Since 0.3 there is one level, Standard. There was also *Fast* (beat_this's small model and one
+chord model), but it was only about 2 seconds quicker for a 4-minute song (table below) and
+Standard is quick enough for everything, so it was removed. Its measurements below are kept as
+they were taken.
+
 ## Stack checks
 
 | Question from the plan | Answer |

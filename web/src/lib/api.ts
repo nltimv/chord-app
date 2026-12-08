@@ -1,6 +1,6 @@
 // A small client for the JSON API under /api. Errors carry the server's plain message.
 import type {
-  Analysis, ChordSheet, ChordsView, ImportJob, Quality, SessionInfo, Song, SongDetail,
+  Analysis, ChordSheet, ChordsView, ImportJob, SessionInfo, Song, SongDetail,
 } from "./types";
 
 export class ApiError extends Error {
@@ -69,8 +69,8 @@ export const api = {
     request<SongDetail>("PATCH", `/api/songs/${encodeURIComponent(id)}`, { title }),
   deleteSong: (id: string) => request<void>("DELETE", `/api/songs/${encodeURIComponent(id)}`),
 
-  startAnalysis: (songId: string, quality: Quality) =>
-    request<Analysis>("POST", `/api/songs/${encodeURIComponent(songId)}/analyses`, { quality }),
+  startAnalysis: (songId: string) =>
+    request<Analysis>("POST", `/api/songs/${encodeURIComponent(songId)}/analyses`, {}),
   getAnalysis: (id: string) => request<Analysis>("GET", `/api/analyses/${encodeURIComponent(id)}`),
   getAnalysisSheet: (id: string) =>
     request<ChordSheet>("GET", `/api/analyses/${encodeURIComponent(id)}/sheet`),

@@ -113,6 +113,13 @@ MIGRATIONS: list[str] = [
     ALTER TABLE imports ADD COLUMN owner_id TEXT NOT NULL DEFAULT 'local';
     ALTER TABLE sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'local';
     """,
+    # 5: the Fast level is gone. Analyses still waiting run at Standard; finished ones keep
+    # "fast", so the list of earlier results says how they were found.
+    """
+    UPDATE analyses SET quality = 'standard'
+        WHERE quality = 'fast' AND state IN ('queued', 'running');
+    DELETE FROM timings WHERE quality = 'fast';
+    """,
 ]
 
 

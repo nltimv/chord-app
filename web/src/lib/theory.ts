@@ -247,3 +247,57 @@ export function allLabels(): string[] {
   for (let r = 0; r < 12; r++) for (const q of QUALITIES) out.push(`${SHARP_NAMES[r]}:${q}`);
   return [...out, "N", "X"];
 }
+
+// ---------------------------------------------------------------------------------------------
+// Chord names as people type them: "Am", "F#7", "Bbmaj7", "D/F#", "C°", "N" for no chord.
+
+/** Chord types people type, for the types Chordlark knows. Looked up as typed first ("M7" is
+ * maj7, "m7" is minor 7), then in lower case ("Maj7", "MIN"). */
+const TYPED_SUFFIX: Record<string, Quality> = {
+  "": "maj", maj: "maj", major: "maj", M: "maj",
+  m: "min", min: "min", minor: "min", "-": "min",
+  "7": "7", dom7: "7",
+  maj7: "maj7", M7: "maj7", ma7: "maj7", "Δ": "maj7", "Δ7": "maj7",
+  m7: "min7", min7: "min7", "-7": "min7",
+  "6": "maj6", maj6: "maj6", M6: "maj6",
+  m6: "min6", min6: "min6", "-6": "min6",
+  sus4: "sus4", sus: "sus4", sus2: "sus2",
+  dim: "dim", "°": "dim", o: "dim",
+  aug: "aug", "+": "aug", "+5": "aug", "#5": "aug",
+  dim7: "dim7", "°7": "dim7", o7: "dim7",
+  m7b5: "hdim7", min7b5: "hdim7", "-7b5": "hdim7", "ø": "hdim7", "ø7": "hdim7", hdim7: "hdim7",
+  "m(maj7)": "minmaj7", mmaj7: "minmaj7", mM7: "minmaj7", "m(M7)": "minmaj7", minmaj7: "minmaj7",
+  "-maj7": "minmaj7", "-M7": "minmaj7",
+};
+
+export type TypedChord = { root: number; quality: Quality; bass: number | null } | "N";
+
+/** A chord name as typed, as pitch classes (as written: transposing is up to the caller), or null
+ * if it isn't a chord Chordlark knows. */
+export function parseChordName(text: string): TypedChord | null {
+  const s = text.trim().replace(/\s+/g, "").replace(/♯/g, "#").replace(/♭/g, "b");
+  if (!s) return null;
+  if (/^(n|nc|n\.c\.?|none|nochord)$/i.test(s)) return "N";
+  const slash = s.lastIndexOf("/");
+  const head = slash > 0 ? s.slice(0, slash) : s;
+  const bassText = slash > 0 ? s.slice(slash + 1) : null;
+  const m = /^([A-Ga-g])([#b]*)(.*)$/.exec(head);
+  if (!m) return null;
+  const note = (letter: string, acc: string) => {
+    let pc = NOTE_PC[letter.toUpperCase()];
+    for (const a of acc) pc += a === "#" ? 1 : -1;
+    return ((pc % 12) + 12) % 12;
+  };
+  const suffix = m[3];
+  const quality = Object.hasOwn(TYPED_SUFFIX, suffix) ? TYPED_SUFFIX[suffix]
+    : Object.hasOwn(TYPED_SUFFIX, suffix.toLowerCase()) ? TYPED_SUFFIX[suffix.toLowerCase()] : null;
+  if (!quality) return null;
+  let bass: number | null = null;
+  if (bassText !== null) {
+    const b = /^([A-Ga-g])([#b]*)$/.exec(bassText);
+    if (!b) return null;
+    bass = note(b[1], b[2]);
+  }
+  const root = note(m[1], m[2]);
+  return { root, quality, bass: bass === root ? null : bass };
+}

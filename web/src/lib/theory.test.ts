@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { computeBars } from "./sheet";
 import {
+  parseChordName,
   allLabels, displayLabel, formatChord, formatKey, isValidLabel, makeLabel, parseNote, shapeKey,
   simplifyLabel, suggestCapo, toLabel, parse, transposeLabel,
 } from "./theory";
@@ -85,5 +86,23 @@ describe("vocabulary", () => {
   it("does not accept inherited property names", () => {
     expect(isValidLabel("C:toString")).toBe(false);
     expect(isValidLabel("C:maj/constructor")).toBe(false);
+  });
+});
+
+describe("typed chord names", () => {
+  const cases: [string, string | null][] = [
+    ["C", "0 maj"], ["am", "9 min"], ["Am", "9 min"], ["A-", "9 min"], ["F#7", "6 7"],
+    ["Bb", "10 maj"], ["bbm", "10 min"], ["B♭maj7", "10 maj7"], ["CM7", "0 maj7"], ["Cm7", "0 min7"],
+    ["CMaj7", "0 maj7"], ["Cmin", "0 min"], ["Dsus", "2 sus4"], ["Dsus2", "2 sus2"], ["E6", "4 maj6"],
+    ["Em6", "4 min6"], ["C°", "0 dim"], ["Co7", "0 dim7"], ["Bm7b5", "11 hdim7"], ["Bø", "11 hdim7"],
+    ["Caug", "0 aug"], ["C+", "0 aug"], ["Cm(maj7)", "0 minmaj7"], ["CmM7", "0 minmaj7"],
+    ["D/F#", "2 maj /6"], ["am/g", "9 min /7"], ["C/C", "0 maj"], [" G7 ", "7 7"],
+    ["N", "N"], ["n.c.", "N"], ["NC", "N"],
+    ["H", null], ["C9", null], ["Cadd9", null], ["C/H", null], ["/C", null], ["", null], ["Am7/", null],
+  ];
+  it.each(cases)("%s", (text, want) => {
+    const c = parseChordName(text);
+    const got = c === null ? null : c === "N" ? "N" : `${c.root} ${c.quality}${c.bass === null ? "" : ` /${c.bass}`}`;
+    expect(got).toBe(want);
   });
 });

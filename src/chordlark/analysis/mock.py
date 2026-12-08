@@ -79,7 +79,7 @@ def mock_sheet(duration: float, quality: Quality = Quality.STANDARD) -> ChordShe
                                    alts=alts))
     if chords and chords[-1].end < duration:
         chords.append(ChordSegment(start=chords[-1].end, end=duration, label="N", confidence=0.9))
-    beats_model = "mock small0" if quality == Quality.FAST else "mock final0"
+    beats_model = "mock final0"
     keys = []
     if modulate:
         change = beats[(MODULATION_BAR - 1) * 4]

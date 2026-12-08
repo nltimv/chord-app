@@ -247,7 +247,7 @@ def test_every_route_hides_other_users_songs(two_users, media_files, monkeypatch
 
     ids = {"song_id": song["id"], "analysis_id": analysis["id"], "import_id": "imp1"}
     bodies = {
-        ("POST", "/api/songs/{song_id}/analyses"): {"quality": "fast"},
+        ("POST", "/api/songs/{song_id}/analyses"): {},
         ("PATCH", "/api/songs/{song_id}"): {"title": "Mine now"},
         ("PUT", "/api/songs/{song_id}/chords/checked"): {"checked": True},
         ("PUT", "/api/songs/{song_id}/chords"): {},

@@ -7,11 +7,10 @@ import { Segmented, Stepper, Toggle } from "./ui";
 
 const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${-v}` : "0");
 
-export default function Controls({ sheet, prefs, setPrefs, onMoveBars }: {
+export default function Controls({ sheet, prefs, setPrefs }: {
   sheet: ChordSheet;
   prefs: SongPrefs;
   setPrefs: (p: Partial<SongPrefs>) => void;
-  onMoveBars: (delta: number) => void;
 }) {
   const [suggestion, setSuggestion] = useState<string | null>(null);
   const fretted = prefs.instrument !== "piano";
@@ -53,13 +52,6 @@ export default function Controls({ sheet, prefs, setPrefs, onMoveBars }: {
       <Segmented<View> label="View" value={prefs.view}
         options={[{ value: "grid", label: "Bar grid" }, { value: "timeline", label: "Timeline" }]}
         onChange={(v) => setPrefs({ view: v })} />
-      {sheet.beats_per_bar && (
-        <div className="flex items-center gap-1" role="group" aria-label="Move bar lines">
-          <span className="mr-1 text-sm text-stone-600 dark:text-stone-300">Move bar lines</span>
-          <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(-1)} aria-label="Move bar lines one beat earlier">← 1 beat</button>
-          <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(1)} aria-label="Move bar lines one beat later">1 beat →</button>
-        </div>
-      )}
     </div>
   );
 }

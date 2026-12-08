@@ -16,11 +16,16 @@ async function closeEditor(page: Page, phone: boolean, which = "chord-editor") {
   await expect(page.getByTestId(which)).toBeHidden();
 }
 
+async function editMode(page: Page, on = true) {
+  const toggle = page.getByRole("switch", { name: "Edit mode" });
+  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-checked", String(on));
+}
+
 async function songWithKeyChange(page: Page, title: string) {
   // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("radio", { name: "Fast" }).click();
   await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
 }
@@ -34,8 +39,9 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
-  // Find the chords and watch the progress.
-  await page.getByRole("radio", { name: "Fast" }).click();
+  // Find the chords (there is one level, no choice to make) and watch the progress.
+  await expect(page.getByText(/^This song takes/)).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
   await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("analysis-progress")).toBeVisible();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
@@ -48,10 +54,10 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await expect(page.getByTestId("current-chord")).not.toHaveText("–");
   await page.getByTestId("play").click();
 
-  // Clicking a chord seeks there (and opens the editor).
+  // Clicking a chord plays from there; outside Edit mode, nothing else.
   await page.locator('[data-beat="0"]').click();
   await expect(page.getByTestId("current-chord")).toHaveText("C");
-  await closeEditor(page, phone);
+  await expect(page.getByTestId("chord-editor")).toBeHidden();
 
   // Transpose up two semitones: C becomes D everywhere.
   await page.getByRole("button", { name: "Transpose up" }).click();
@@ -64,6 +70,7 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await expect(page.getByTestId("current-chord")).toHaveText("C");
 
   // Fix bar 2 (G) to Em, then save.
+  await editMode(page);
   await page.locator('[data-beat="4"]').click();
   const editor = page.getByTestId("chord-editor");
   await expect(editor).toBeVisible();
@@ -129,6 +136,91 @@ test("library search, rename and delete", async ({ page }, info) => {
   await expect(page.getByRole("link", { name: `${name} renamed` })).toBeHidden();
 });
 
+test("changes still work after the browser forgets the safety cookie", async ({ page, context }, info) => {
+  await login(page);
+  // What a browser restart does: cookies without an expiry go, the 30-day login stays.
+  await context.clearCookies({ name: "chordlark_csrf" });
+  await page.reload();
+  const name = `Restart ${info.project.name}`;
+  await page.getByTestId("file-input").setInputFiles({ name: `${name}.wav`, mimeType: "audio/wav", buffer: wav(3) });
+  await expect(page.getByRole("heading", { name })).toBeVisible();
+  await expect(page.getByText("blocked for your safety")).toHaveCount(0);
+});
+
+test("chords change from the chosen beat, move by a beat, and can be typed", async ({ page }, info) => {
+  const title = `Keyboard ${info.project.name}`;
+  await login(page);
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.getByRole("button", { name: "Find chords", exact: true }).click();
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
+  const editor = page.getByTestId("chord-editor");
+
+  // Outside Edit mode, clicking and typing change nothing.
+  await beat(6).click();
+  await page.keyboard.press("d");
+  await expect(editor).toBeHidden();
+  await expect(page.getByTestId("edit-bar")).toBeHidden();
+
+  // In Edit mode a chord changes from the chosen beat on: bar 2 is G, then D from beat 3.
+  await editMode(page);
+  await expect(page.getByTestId("edit-bar")).toBeVisible();
+  await beat(6).click();
+  await expect(editor.getByTestId("chord-place")).toContainText("From bar 2, beat 3");
+  await editor.getByRole("button", { name: "D", exact: true }).click();
+  await expect(beat(4)).toHaveAttribute("aria-label", /: G$/);
+  await expect(beat(6)).toHaveAttribute("aria-label", /: D$/);
+
+  // Move where D starts: [ and ] by a beat, and the buttons.
+  await page.keyboard.press("[");
+  await expect(beat(5)).toHaveAttribute("aria-label", /: D$/);
+  await page.keyboard.press("]");
+  await page.keyboard.press("]");
+  await expect(beat(7)).toHaveAttribute("aria-label", /: D$/);
+  await expect(beat(6)).toHaveAttribute("aria-label", "Bar 2, beat 3");
+  await editor.getByRole("button", { name: "Start this chord one beat earlier" }).click();
+  await expect(beat(6)).toHaveAttribute("aria-label", /: D$/);
+
+  // → goes on a beat at a time; typing a chord and Enter sets it and chooses the next chord.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await expect(beat(8)).toHaveAttribute("data-selected", "true");
+  await page.keyboard.type("f#m");
+  await page.keyboard.press("Enter");
+  await expect(beat(8)).toHaveAttribute("aria-label", /: F♯m$/);
+  await expect(beat(12)).toHaveAttribute("data-selected", "true");
+
+  // Delete joins the chosen chord to the one before it; Ctrl/⌘+Z undoes that.
+  await page.keyboard.press("Delete");
+  await expect(beat(12)).toHaveAttribute("aria-label", /: F♯m$/);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(beat(12)).toHaveAttribute("aria-label", /: F$/);
+
+  // Enter retypes the chosen chord; a chord Chordlark doesn't know says so.
+  await page.keyboard.press("Enter");
+  const box = editor.getByLabel("Type a chord");
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue("F");
+  await page.keyboard.type("C9");
+  await page.keyboard.press("Enter");
+  await expect(editor.getByRole("alert")).toContainText("doesn't know “C9”");
+  await expect(beat(12)).toHaveAttribute("aria-label", /: F$/);
+
+  // Escape leaves the box, then closes the editor.
+  await page.keyboard.press("Escape");
+  await expect(box).not.toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(editor).toBeHidden();
+
+  // Turning Edit mode off: clicking plays again, the changes wait to be saved.
+  await editMode(page, false);
+  await beat(4).click();
+  await expect(editor).toBeHidden();
+  await expect(page.getByText("You have unsaved changes.")).toBeVisible();
+  await expect(page.getByTestId("edit-bar")).toBeHidden();
+});
+
 test("a key change is shown and chords are spelled in the new key", async ({ page }, info) => {
   await login(page);
   await songWithKeyChange(page, `Key change ${info.project.name}`);
@@ -144,6 +236,7 @@ test("a key change is shown and chords are spelled in the new key", async ({ pag
 
   // A bass note can be set by hand: G becomes G/B, then G again. Simple chords (on by default)
   // keeps it but doesn't show it.
+  await editMode(page);
   await page.locator('[data-beat="4"]').click();
   const editor = page.getByTestId("chord-editor");
   await editor.getByRole("button", { name: "Bass B", exact: true }).click();
@@ -175,6 +268,10 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   const marks = page.getByTestId("key-mark");
   const editor = page.getByTestId("key-editor");
   const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
+
+  // Keys are only labels outside Edit mode.
+  await expect(page.getByRole("button", { name: /^Key / })).toHaveCount(0);
+  await editMode(page);
 
   // The key change into D♭ moves a bar later and back: bar 17's C♯ is spelled in the key it's in.
   await marks.nth(1).click();

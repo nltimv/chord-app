@@ -180,10 +180,10 @@ def library_cases(db, media_dir: Path) -> list[Case]:
 # Running and reporting
 
 
-def compare_variants(quality: str) -> dict:
+def compare_variants() -> dict:
     """The ways of finding chords ``--compare`` tries: as before the accuracy work, each change on
-    its own (including two that no level uses, because they did not help on the test songs: they
-    may on yours), and the level as it is now."""
+    its own (including two that Standard doesn't use, because they did not help on the test
+    songs: they may on yours), and Standard as it is now."""
     from dataclasses import replace
 
     from .analysis.base import Quality
@@ -195,7 +195,7 @@ def compare_variants(quality: str) -> dict:
         "+ two models": replace(BEFORE, models=("btc-cl", "btc")),
         "+ shifted": replace(BEFORE, shifts=(-1, 0, 1)),
         "+ repeats": replace(BEFORE, repeats=True),
-        f"{quality} now": LEVELS[Quality(quality)],
+        "standard now": LEVELS[Quality.STANDARD],
     }
 
 
@@ -251,7 +251,7 @@ def evaluate(cases: Iterable[Case], analyzer, quality: str, variants: Mapping[st
             continue
         t0 = time.perf_counter()
         if variants and hasattr(analyzer, "analyze_variants"):
-            sheets = analyzer.analyze_variants(case.audio, q, variants)
+            sheets = analyzer.analyze_variants(case.audio, variants)
         else:
             sheet = analyzer.analyze(case.audio, q, noop_progress, never_cancel)
             sheets = {n: sheet for n in names}

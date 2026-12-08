@@ -11,8 +11,9 @@ from chordlark.synth import synth_song, write_wav
 
 pytestmark = pytest.mark.models
 
-# Plan §5 target for Fast is per 4-minute song; scale it to the test song's length, × 2 for CI.
-FAST_TARGET_S_PER_SONG_S = 10 / 240
+# Plan §5 target for Standard is per 4-minute song; scale it to the test song's length, × 2 for
+# CI.
+TARGET_S_PER_SONG_S = 15 / 240
 
 
 @pytest.fixture(scope="module")
@@ -32,11 +33,10 @@ def song(tmp_path_factory):
     return s, p
 
 
-@pytest.mark.parametrize("quality", [Quality.FAST, Quality.STANDARD])
-def test_synthetic_song(analyzer, song, quality):
+def test_synthetic_song(analyzer, song):
     s, path = song
     t0 = time.perf_counter()
-    sheet = analyzer.analyze(path, quality, lambda st, p: None, lambda: False)
+    sheet = analyzer.analyze(path, Quality.STANDARD, lambda st, p: None, lambda: False)
     took = time.perf_counter() - t0
     right = 0
     for start, end, label in s.chords:
@@ -47,5 +47,4 @@ def test_synthetic_song(analyzer, song, quality):
     assert abs(sheet.tempo_bpm - 120) <= 120 * 0.02
     assert sheet.beats_per_bar == 4
     assert sheet.key is not None and (sheet.key.tonic, sheet.key.mode) == ("C", "major")
-    if quality == Quality.FAST:
-        assert took <= 2 * FAST_TARGET_S_PER_SONG_S * sheet.duration_s + 5
+    assert took <= 2 * TARGET_S_PER_SONG_S * sheet.duration_s + 5

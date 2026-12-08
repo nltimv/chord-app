@@ -1,6 +1,6 @@
 // Keys as regions of the song, and edits to them. A sheet keeps its key in `key` while the song
 // stays in one key, and in `keys` (regions covering the song) once it changes key.
-import { lastAtOrBefore, TIME_TOLERANCE } from "./sheet";
+import { TIME_TOLERANCE } from "./sheet";
 import { formatNote, parseNote } from "./theory";
 import type { ChordSheet, KeyRegion, Mode } from "./types";
 
@@ -92,17 +92,4 @@ export function moveKeyChange(sheet: ChordSheet, i: number, t: number): ChordShe
   regions[i - 1].end = at;
   regions[i].start = at;
   return withRegions(sheet, regions);
-}
-
-/** The time `steps` beats from t (a whole beat back first when t is between beats), or null past
- * either end. Without beats, a step is a second. */
-export function stepBeats(beats: number[], t: number, steps: number, end: number): number | null {
-  if (!beats.length) {
-    const to = t + steps;
-    return to < 0 || to > end ? null : to;
-  }
-  const i = lastAtOrBefore(beats, t + TIME_TOLERANCE); // the beat at or before t
-  const on = i >= 0 && t - beats[i] <= TIME_TOLERANCE;
-  const j = steps > 0 || on ? i + steps : i + 1 + steps;
-  return j >= 0 && j < beats.length ? beats[j] : null;
 }

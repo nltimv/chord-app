@@ -6,14 +6,15 @@ import { fitChord, measureChord } from "../lib/fit";
 import { lastAtOrBefore, sheetBars } from "../lib/sheet";
 import type { ChordSheet } from "../lib/types";
 import { KeyButton } from "./BarGrid";
+import type { Selection } from "./ChordEditor";
 
 const ZOOMS = [24, 48, 96];
 
 export default function Timeline({
-  sheet, namer, keys, selectedKey, onPickKey, clock, lowConfidence, selected, onPick, following, onUserScroll,
+  sheet, namer, keys, selectedKey, onPickKey, clock, lowConfidence, selection, onPick, following, onUserScroll,
 }: {
-  sheet: ChordSheet; namer: Namer; keys: KeyMark[]; selectedKey: number | null; onPickKey: (index: number) => void;
-  clock: Clock; lowConfidence: number; selected: number | null;
+  sheet: ChordSheet; namer: Namer; keys: KeyMark[]; selectedKey: number | null;
+  onPickKey: ((index: number) => void) | null; clock: Clock; lowConfidence: number; selection: Selection | null;
   onPick: (t: number) => void; following: boolean; onUserScroll: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
@@ -93,7 +94,7 @@ export default function Timeline({
             const fit = fitChord(name, blockWidth - 14, 18, 10, measureChord);
             return (
               <button key={i} onClick={(e) => pick(e.clientX)}
-                className={`absolute top-5 h-16 overflow-hidden rounded-md border px-1.5 text-left transition-colors ${selected === i
+                className={`absolute top-5 h-16 overflow-hidden rounded-md border px-1.5 text-left transition-colors ${selection?.chord === i
                   ? "border-glow-400 bg-glow-200/60 dark:bg-amber-900/50"
                   : isN ? "border-transparent bg-stone-100/60 text-stone-400 dark:bg-stone-800/40"
                     : "border-lark-200 bg-lark-50 hover:bg-lark-100 dark:border-lark-900 dark:bg-lark-950/50 dark:hover:bg-lark-900/60"}`}
@@ -106,6 +107,11 @@ export default function Timeline({
               </button>
             );
           })}
+          {selection && (
+            // The chosen point: an edit changes the chord from here on.
+            <div className="pointer-events-none absolute top-4 h-[4.5rem] w-0.5 bg-stone-800 dark:bg-stone-100" data-testid="timeline-selection"
+              style={{ left: selection.t * pps }} aria-hidden="true" />
+          )}
           <div ref={head} className="pointer-events-none absolute left-0 top-0 h-full w-0.5 bg-glow-500" aria-hidden="true" />
         </div>
       </div>
