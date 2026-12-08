@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 
 import jwt
 
+from . import __version__
 from .config import OidcSettings, is_loopback
 
 log = logging.getLogger("chordlark")
@@ -42,6 +43,9 @@ LEEWAY_S = 60  # clock difference allowed when checking token times
 # Asymmetric signatures only: never "none", and never HMAC with the client secret.
 ALGORITHMS = ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512",
               "EdDSA"]  # fmt: skip
+# Say who is asking: a proxy in front of the provider may turn away urllib's own
+# "Python-urllib/3.x" (Cloudflare's Browser Integrity Check does, with error 1010).
+USER_AGENT = f"Chordlark/{__version__} (+https://github.com/nltimv/chord-app)"
 
 
 class SignInError(Exception):
@@ -60,6 +64,7 @@ Fetch = Callable[[str, dict | None, dict | None], dict]
 def http_fetch(url: str, form: dict | None = None, headers: dict | None = None) -> dict:
     data = urllib.parse.urlencode(form).encode() if form is not None else None
     req = urllib.request.Request(url, data=data, headers={"Accept": "application/json",
+                                                          "User-Agent": USER_AGENT,
                                                           **(headers or {})})  # fmt: skip
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:  # noqa: S310 (https, checked)
