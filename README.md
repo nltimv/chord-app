@@ -16,7 +16,8 @@ one), save.
   about 10 seconds on a 4-core machine (see [docs/phase0.md](docs/phase0.md)).
 - **Play along**: the current chord large, the next chord, the beat within the bar, and either a
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
-  scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch.
+  scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch. The
+  screen stays on while a song plays (where the browser allows it: over HTTPS, or on localhost).
 - **Chord shapes** for guitar and ukulele (from chords-db) and piano, with a left-handed option.
 - **Keys**: the grid and the timeline show the key at the start and at every key change, and
   chords are named in the key they are in (B♭, not A♯, after a step up from A). Click a key to
@@ -74,7 +75,9 @@ docker compose build --build-arg PYTHON_IMAGE=mirror.gcr.io/library/python:3.12-
 
 Songs, chords and settings are kept in the `chordlark-data` volume. To reach Chordlark from other
 devices, put it behind a reverse proxy with HTTPS; see
-[docs/privacy-and-security.md](docs/privacy-and-security.md).
+[docs/privacy-and-security.md](docs/privacy-and-security.md). Over plain HTTP on another device,
+the app works, but the screen can dim while a song plays: browsers only let pages keep the
+screen on over HTTPS.
 
 ### On Kubernetes
 

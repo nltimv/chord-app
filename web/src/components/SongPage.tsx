@@ -10,6 +10,7 @@ import {
 } from "../lib/sheet";
 import { displayLabel, type DisplayOptions } from "../lib/theory";
 import type { Analysis, ChordSheet, ChordsView, SessionInfo, SongDetail } from "../lib/types";
+import { useScreenAwake } from "../lib/wakeLock";
 import { Link, setNavigationGuard } from "../router";
 import { AnalysisProgress, FindChords } from "./AnalysisPanel";
 import BarGrid from "./BarGrid";
@@ -233,6 +234,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   useEffect(() => {
     if (playing) setFollowing(true);
   }, [playing]);
+  useScreenAwake(playing);
 
   // Scrolling the page by hand stops the grid from following playback.
   useEffect(() => {

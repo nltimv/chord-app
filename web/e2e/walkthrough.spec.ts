@@ -147,6 +147,42 @@ test("changes still work after the browser forgets the safety cookie", async ({ 
   await expect(page.getByText("blocked for your safety")).toHaveCount(0);
 });
 
+test("the screen stays on while a song plays", async ({ page }, info) => {
+  // Stands in for the browser's Screen Wake Lock, to count the locks held.
+  await page.addInitScript(() => {
+    const w = { held: 0 };
+    Object.assign(window, { wake: w });
+    const wakeLock = {
+      request: async () => {
+        w.held++;
+        let released = false;
+        return {
+          get released() { return released; },
+          addEventListener() {},
+          release: async () => {
+            if (!released) w.held--;
+            released = true;
+          },
+        };
+      },
+    };
+    Object.defineProperty(navigator, "wakeLock", { configurable: true, value: wakeLock });
+  });
+  const held = () => page.evaluate(() => (window as unknown as { wake: { held: number } }).wake.held);
+  const title = `Awake ${info.project.name}`;
+  await login(page);
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await page.getByRole("button", { name: "Find chords", exact: true }).click();
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  expect(await held()).toBe(0);
+
+  await page.getByTestId("play").click();
+  await expect.poll(held).toBe(1);
+  await page.getByTestId("play").click();
+  await expect.poll(held).toBe(0);
+});
+
 test("chords change from the chosen beat, move by a beat, and can be typed", async ({ page }, info) => {
   const title = `Keyboard ${info.project.name}`;
   await login(page);
