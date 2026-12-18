@@ -128,18 +128,21 @@ def test_bad_media_fails_with_plain_message(env, tmp_path):
     assert row["state"] == "failed" and "could not be read" in row["error"]
 
 
-def test_fast_analyses_from_before_0_3(tmp_path):
+def test_fast_analyses_from_before_0_3(tmp_path, monkeypatch):
     # Fast was removed in 0.3: analyses still waiting for it run at Standard, finished ones keep
     # their label, and its timings go.
+    from chordlark import db as db_module
+
     path = tmp_path / "db.sqlite"
-    db = Database(path)
+    with monkeypatch.context() as m:
+        m.setattr(db_module, "MIGRATIONS", db_module.MIGRATIONS[:4])  # a database from 0.2
+        db = Database(path)
     db.execute("INSERT INTO songs (id, title, kind, media_path, audio_path, duration_s, size, "
                "created_at) VALUES ('s', 't', 'audio', 'a', 'a', 3, 1, '2026-01-01')")
     for aid, state in (("waiting", "queued"), ("busy", "running"), ("old", "done")):
         db.execute("INSERT INTO analyses (id, song_id, quality, state, created_at) "
                    "VALUES (?, 's', 'fast', ?, '2026-01-01')", (aid, state))
     db.execute("INSERT INTO timings VALUES ('fast', 0.03, 4), ('standard', 0.04, 2)")
-    db.execute("UPDATE schema_version SET version = 4")
 
     db = Database(path)
     quality = {r["id"]: r["quality"] for r in db.query("SELECT id, quality FROM analyses")}

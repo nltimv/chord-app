@@ -11,7 +11,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from ... import models
-from ...analysis.base import STAGE_TEXT, Stage
+from ...analysis.base import STAGE_TEXT, GivenBeats, Stage
+from ...sheet import sheet_bars
 from ...users import User
 from ..deps import db as get_db
 from ..deps import jobs as get_jobs
@@ -23,6 +24,21 @@ KEEPALIVE_S = 15
 
 class AnalysisBody(BaseModel):
     quality: Literal["standard", "best"] = "standard"  # "fast" was removed in 0.3
+    # "edited": find the chords on the beats and bar lines of the saved edited chords (someone
+    # corrected them) instead of finding the beat again.
+    beats: Literal["found", "edited"] = "found"
+
+
+def _edited_beats(db, song_id: str, owner: str | None) -> str:
+    edited = models.get_chords(db, song_id, owner=owner).edited
+    if edited is None or len(edited.beats) < 2:
+        raise HTTPException(422, "There are no corrected beats to use. Save your changes first.")
+    lines = [start for start, _, number in sheet_bars(edited) if number > 0]
+    found = edited.made_with.beats or ""
+    name = found if "by hand" in found else f"{found}, corrected by hand" if found else ""
+    given = GivenBeats(beats=edited.beats, bar_lines=lines, beats_per_bar=edited.beats_per_bar,
+                       name=name or "corrected by hand")
+    return json.dumps(given.to_json())
 
 
 @router.post("/songs/{song_id}/analyses", status_code=202)
@@ -30,7 +46,8 @@ def start_analysis(song_id: str, body: AnalysisBody, db=Depends(get_db), jobs=De
                    user: User = Depends(require_user)):  # fmt: skip
     if body.quality == "best":
         raise HTTPException(422, "Best quality (with instrument separation) is not available yet.")
-    aid = jobs.enqueue(song_id, body.quality, owner=user.owner)
+    beats = _edited_beats(db, song_id, user.owner) if body.beats == "edited" else None
+    aid = jobs.enqueue(song_id, body.quality, owner=user.owner, beats=beats)
     return models.analysis_dict(db, models.get_analysis_row(db, aid, owner=user.owner))
 
 

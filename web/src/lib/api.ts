@@ -69,8 +69,9 @@ export const api = {
     request<SongDetail>("PATCH", `/api/songs/${encodeURIComponent(id)}`, { title }),
   deleteSong: (id: string) => request<void>("DELETE", `/api/songs/${encodeURIComponent(id)}`),
 
-  startAnalysis: (songId: string) =>
-    request<Analysis>("POST", `/api/songs/${encodeURIComponent(songId)}/analyses`, {}),
+  /** Find the chords (again). "edited": on the beats of the saved edited chords. */
+  startAnalysis: (songId: string, beats: "found" | "edited" = "found") =>
+    request<Analysis>("POST", `/api/songs/${encodeURIComponent(songId)}/analyses`, beats === "edited" ? { beats } : {}),
   getAnalysis: (id: string) => request<Analysis>("GET", `/api/analyses/${encodeURIComponent(id)}`),
   getAnalysisSheet: (id: string) =>
     request<ChordSheet>("GET", `/api/analyses/${encodeURIComponent(id)}/sheet`),

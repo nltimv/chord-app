@@ -16,6 +16,7 @@ from .sheet import ChordSheet, dump_sheet, parse_sheet
 TERMINAL = ("done", "failed", "cancelled")
 ACTIVE = ("queued", "running")
 MODEL_LOAD_S = 2.0  # added to estimates: models load once per worker
+GIVEN_BEATS_SHARE = 0.25  # of the time an analysis takes when the beats are given (phase 0)
 
 
 def new_id() -> str:
@@ -218,7 +219,10 @@ def record_timing(db: Database, quality: str, seconds: float, duration_s: float)
             )
 
 
-def queue_analysis(db: Database, song_id: str, quality: str, *, owner: str | None) -> str:
+def queue_analysis(db: Database, song_id: str, quality: str, *, owner: str | None,
+                   beats: str | None = None) -> str:
+    """Queue an analysis, unless one is already waiting or running for the song (then that one
+    is returned). ``beats``: GivenBeats as JSON, to find the chords on them."""
     song = get_song_row(db, song_id, owner=owner)
     with db.transaction() as c:
         active = c.execute(
@@ -228,10 +232,13 @@ def queue_analysis(db: Database, song_id: str, quality: str, *, owner: str | Non
         if active:
             return active["id"]
         aid = new_id()
+        estimate = estimate_seconds(db, quality, song["duration_s"])
+        if beats is not None:  # finding the beat is most of the work
+            estimate = round(max(MODEL_LOAD_S, estimate * GIVEN_BEATS_SHARE), 1)
         c.execute(
             "INSERT INTO analyses (id, song_id, quality, state, stage, progress, estimate_s, "
-            "created_at) VALUES (?, ?, ?, 'queued', NULL, 0, ?, ?)",
-            (aid, song_id, quality, estimate_seconds(db, quality, song["duration_s"]), now()),
+            "created_at, beats) VALUES (?, ?, ?, 'queued', NULL, 0, ?, ?, ?)",
+            (aid, song_id, quality, estimate, now(), beats),
         )
     return aid
 

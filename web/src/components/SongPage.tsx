@@ -6,7 +6,12 @@ import { formatDate, formatTime } from "../lib/format";
 import { addKeyChange, keyRegions, moveKeyChange, regionAt, removeKeyChange, setRegionKey } from "../lib/keys";
 import { loadPrefs, savePrefs, type SongPrefs } from "../lib/prefs";
 import {
+  addBeatAfter, addBeatBefore, barLines, doubleBeats, halveBeats, MAX_BEATS_PER_BAR, MIN_BEATS_PER_BAR,
+  removeBeat, sameBeats, setBeatsPerBar, shiftHalfBeat, startBarAt,
+} from "../lib/beats";
+import {
   chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, nudgeChord, removeChange, splitAt, stepBeats,
+  TIME_TOLERANCE,
 } from "../lib/sheet";
 import { displayLabel, type DisplayOptions } from "../lib/theory";
 import type { Analysis, ChordSheet, ChordsView, SessionInfo, SongDetail } from "../lib/types";
@@ -14,7 +19,7 @@ import { useScreenAwake } from "../lib/wakeLock";
 import { Link, setNavigationGuard } from "../router";
 import { AnalysisProgress, FindChords } from "./AnalysisPanel";
 import BarGrid from "./BarGrid";
-import ChordEditor, { type Entry, type Selection } from "./ChordEditor";
+import ChordEditor, { type BeatTools, type Entry, type Selection } from "./ChordEditor";
 import Controls from "./Controls";
 import KeyEditor from "./KeyEditor";
 import { DiagramStrip, LargeDiagram } from "./Diagrams";
@@ -118,8 +123,9 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     setKeySel(null);
   };
 
-  const save = async (version = view?.version ?? 0) => {
-    if (!draft) return;
+  /** Save the draft; true if it was saved. */
+  const save = async (version = view?.version ?? 0): Promise<boolean> => {
+    if (!draft) return true;
     setSaving(true);
     setSaveError(null);
     try {
@@ -128,9 +134,11 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       setDraft(null);
       setUndo([]);
       setConflict(false);
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) setConflict(true);
       else setSaveError((e as Error).message);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -154,7 +162,9 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     await load();
   };
 
-  const backToDetected = async () => {
+  const backToDetected = async (
+    question = "Go back to the detected chords? Your saved changes to this song's chords are removed.",
+  ) => {
     if (!view) return;
     if (!view.edited) {
       if (dirty && window.confirm("Throw away your unsaved chord changes?")) {
@@ -163,7 +173,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       }
       return;
     }
-    if (!window.confirm("Go back to the detected chords? Your saved changes to this song's chords are removed.")) return;
+    if (!window.confirm(question)) return;
     try {
       const v = await api.resetChords(songId, view.version);
       setView(v);
@@ -310,6 +320,38 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     if (next) setSelection({ chord: chordIndexAt(next.chords, sel.t), t: sel.t });
   };
 
+  // ---- fixing the beat ------------------------------------------------------------------------
+  /** A fix for the whole song's beat: the chosen beat may be gone, so nothing stays chosen. */
+  const fixBeats = (fn: (s: ChordSheet) => ChordSheet) => {
+    const next = edit(fn);
+    if (next && next !== sheet) {
+      setSelection(null);
+      setEntry(null);
+      setKeySel(null);
+    }
+  };
+  /** A fix at the chosen beat; afterwards the beat at index `then(k)` is chosen. */
+  const fixBeat = (fn: (s: ChordSheet, k: number) => ChordSheet, then: (k: number) => number) => {
+    if (!sheet || !selection) return;
+    const k = beatIndex(sheet, selection.t);
+    if (k < 0) return;
+    const next = edit((s) => fn(s, k));
+    if (!next || next === sheet) return;
+    const t = next.beats[Math.min(then(k), next.beats.length - 1)];
+    setSelection({ chord: chordIndexAt(next.chords, t), t });
+    setEntry(null);
+  };
+  const beatTools = (s: ChordSheet, sel: Selection): BeatTools | null => {
+    const k = beatIndex(s, sel.t);
+    if (k < 0) return null;
+    return {
+      barHere: s.beats_per_bar && barLines(s).includes(k) ? null : () => fixBeat(startBarAt, (i) => i),
+      remove: s.beats.length > 2 ? () => fixBeat(removeBeat, (i) => i) : null,
+      addAfter: addBeatAfter(s, k) === s ? null : () => fixBeat(addBeatAfter, (i) => i),
+      addBefore: k === 0 && addBeatBefore(s) !== s ? () => fixBeat((x) => addBeatBefore(x), () => 1) : null,
+    };
+  };
+
   /** Edit mode's keys; true if the key was used. */
   const editKey = (e: KeyboardEvent): boolean => {
     if (!editing || !sheet) return false;
@@ -441,6 +483,19 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const onFinished = () => {
     load();
   };
+  // The newest chords were found on beats corrected by hand, after the chords were edited.
+  const onYourBeats = !!view.edited && view.edited_analysis_id !== view.analysis_id &&
+    !!view.detected?.made_with.beats?.includes("by hand");
+  /** Find the chords again on the beats as they are now (saved first). */
+  const findOnBeats = async () => {
+    if (!window.confirm("Find the chords again on these beats? Your changes are saved first, and it takes a few seconds.")) return;
+    if (!(await save())) return;
+    try {
+      onStarted(await api.startAnalysis(song.id, "edited"));
+    } catch (e) {
+      setSaveError((e as Error).message);
+    }
+  };
 
   const editor = editing && selectedChord && sheet && (
     <ChordEditor key={`${selectedChord.chord}:${selectedChord.t}`} sheet={sheet} selection={selectedChord} namer={namer} display={display}
@@ -450,6 +505,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       onType={(label) => typeChord(selectedChord, label)}
       onMove={(steps) => moveChord(selectedChord, steps)}
       onRemoveChange={() => removeChordChange(selectedChord)}
+      beat={beatTools(sheet, selectedChord)}
       onNewKey={addKeyChange(sheet, selectedChord.t) === sheet ? null : () => {
         const next = edit((s) => addKeyChange(s, selectedChord.t));
         if (!next) return;
@@ -480,8 +536,9 @@ export default function SongPage({ songId, config }: { songId: string; config: C
 
   return (
     <div className="space-y-4 py-4">
+      {/* The title gets at least 18rem: on a phone the buttons go below it instead of squeezing it. */}
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-1 basis-72">
           <Link href="/" className="no-print text-sm text-stone-500 hover:text-stone-800 dark:hover:text-stone-200">← All songs</Link>
           <Title song={song} onRenamed={(title) => setSong({ ...song, title })} />
           <p className="text-sm text-stone-500 dark:text-stone-400">
@@ -535,7 +592,10 @@ export default function SongPage({ songId, config }: { songId: string; config: C
             </p>
             <Toggle label="Edit mode" checked={editing} onChange={setEditMode} />
           </div>
-          {editing && <EditBar sheet={sheet} onMoveBars={(d) => edit((s) => moveBarLines(s, d))} />}
+          {editing && (
+            <EditBar sheet={sheet} onMoveBars={(d) => edit((s) => moveBarLines(s, d))} onFix={fixBeats}
+              onFindAgain={view.detected && !sameBeats(sheet, view.detected) ? findOnBeats : null} busy={!!active || saving} />
+          )}
 
           {conflict && (
             <Banner tone="warn" action={
@@ -548,15 +608,23 @@ export default function SongPage({ songId, config }: { songId: string; config: C
           )}
           {!dirty && (
             <div className="no-print flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-stone-600 dark:text-stone-300">
-              {view.edited && (
+              {view.edited && (onYourBeats ? (
+                <span className="flex flex-wrap items-center gap-2" data-testid="found-on-your-beats">
+                  <span>The chords were found again on your beats.</span>
+                  <button className="btn-primary px-2 py-1" onClick={() => backToDetected(
+                    "Show the chords found on your beats? They replace the chords and keys you changed by hand; the beats stay as you set them.")}>
+                    Show the new chords
+                  </button>
+                </span>
+              ) : (
                 <span className="flex flex-wrap items-center gap-2">
                   <span>
                     You're seeing your edited chords.
                     {view.edited_analysis_id !== view.analysis_id && " Newer chords were found since you edited them."}
                   </span>
-                  <button className="btn-quiet px-2 py-1" onClick={backToDetected}>Back to detected</button>
+                  <button className="btn-quiet px-2 py-1" onClick={() => backToDetected()}>Back to detected</button>
                 </span>
-              )}
+              ))}
               <span title="Checked songs are used to measure how well chords are found (see the accuracy notes).">
                 <Toggle label="I've checked every chord" checked={!!view.checked} onChange={setChecked} />
               </span>
@@ -647,8 +715,14 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   );
 }
 
-/** Shown in Edit mode: what to click, moving the bar lines, and the keys. */
-function EditBar({ sheet, onMoveBars }: { sheet: ChordSheet; onMoveBars: (delta: number) => void }) {
+/** Shown in Edit mode: what to click, fixes for the whole song's beat, and the keys. */
+function EditBar({ sheet, onMoveBars, onFix, onFindAgain, busy }: {
+  sheet: ChordSheet;
+  onMoveBars: (delta: number) => void;
+  onFix: (fn: (s: ChordSheet) => ChordSheet) => void;
+  onFindAgain: (() => void) | null; // null while the beats are as they were found
+  busy: boolean;
+}) {
   const shortcuts: [string, string][] = [
     ["← →", "The beat before or after (with Shift: a bar)"],
     ["A–G, N", "Type a chord (Am, F♯7, B♭/D, or N for no chord), then Enter: it changes from the chosen beat on, and the next chord is chosen"],
@@ -662,16 +736,55 @@ function EditBar({ sheet, onMoveBars }: { sheet: ChordSheet; onMoveBars: (delta:
   return (
     <div className="no-print card space-y-3 p-3" data-testid="edit-bar">
       <p className="text-sm text-stone-600 dark:text-stone-300">
-        Click a beat to change the chord from there on, or a key to change it. Nothing is kept until you save.
+        Click a beat to change the chord from there on, to fix that beat, or a key to change it. Nothing is kept until you save.
       </p>
-      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
-        {sheet.beats_per_bar && (
-          <div className="flex items-center gap-1" role="group" aria-label="Move bar lines">
-            <span className="mr-1 text-sm text-stone-600 dark:text-stone-300">Move bar lines</span>
-            <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(-1)} aria-label="Move bar lines one beat earlier">← 1 beat</button>
-            <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(1)} aria-label="Move bar lines one beat later">1 beat →</button>
+      {sheet.beats.length > 1 && (
+        <div className="space-y-2 border-t border-stone-200 pt-3 dark:border-stone-800" role="group" aria-label="Fix the beat" data-testid="beat-fixes">
+          <h3 className="text-xs font-medium uppercase tracking-wide text-stone-500">Beat and bars</h3>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+            <label className="flex items-center gap-2 text-sm text-stone-600 dark:text-stone-300">
+              Beats per bar
+              <select className="input h-8 w-auto py-0" value={sheet.beats_per_bar ?? ""}
+                onChange={(e) => onFix((s) => setBeatsPerBar(s, Number(e.target.value)))}>
+                {!sheet.beats_per_bar && <option value="" disabled>–</option>}
+                {Array.from({ length: MAX_BEATS_PER_BAR - MIN_BEATS_PER_BAR + 1 }, (_, i) => i + MIN_BEATS_PER_BAR).map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+            {sheet.beats_per_bar && (
+              <div className="flex items-center gap-1" role="group" aria-label="Move bar lines">
+                <span className="mr-1 text-sm text-stone-600 dark:text-stone-300">Move bar lines</span>
+                <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(-1)} aria-label="Move bar lines one beat earlier">← 1 beat</button>
+                <button className="btn-outline h-8 px-2 py-0" onClick={() => onMoveBars(1)} aria-label="Move bar lines one beat later">1 beat →</button>
+              </div>
+            )}
           </div>
-        )}
+          <div className="flex flex-wrap gap-1.5">
+            <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={() => onFix(doubleBeats)}
+              title="When the beat was found at half the speed: a beat is added between each two">
+              Twice as many beats
+            </button>
+            <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={sheet.beats.length < 4} onClick={() => onFix(halveBeats)}
+              title="When the beat was found at twice the speed: every other beat is removed">
+              Half as many beats
+            </button>
+            <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={() => onFix(shiftHalfBeat)}
+              title="When the beats fall between the real ones: every beat moves half a beat later">
+              Move beats half a beat
+            </button>
+          </div>
+          {onFindAgain && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <button className="btn-primary h-8 px-3 py-0 text-sm" onClick={onFindAgain} disabled={busy}>
+                Find the chords again on these beats
+              </button>
+              <span className="text-xs text-stone-500">Chords found on the right beats line up better.</span>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
         <details className="text-sm">
           <summary className="cursor-pointer select-none py-1.5 text-stone-600 dark:text-stone-300">Keyboard shortcuts</summary>
           <dl className="mt-1 grid max-w-xl grid-cols-[auto_1fr] gap-x-3 gap-y-1">
@@ -686,6 +799,12 @@ function EditBar({ sheet, onMoveBars }: { sheet: ChordSheet; onMoveBars: (delta:
       </div>
     </div>
   );
+}
+
+/** The index of the beat at time t, or -1 if t isn't on a beat. */
+function beatIndex(sheet: ChordSheet, t: number): number {
+  const i = lastAtOrBefore(sheet.beats, t + TIME_TOLERANCE);
+  return i >= 0 && Math.abs(sheet.beats[i] - t) <= TIME_TOLERANCE ? i : -1;
 }
 
 function stripChords(sheet: ChordSheet, display: DisplayOptions, namer: Namer): { label: string; name: string }[] {
@@ -731,17 +850,17 @@ function Title({ song, onRenamed }: { song: SongDetail; onRenamed: (t: string) =
   };
   if (editing)
     return (
-      <form onSubmit={submit} className="mt-1 flex max-w-xl gap-2">
-        <input className="input text-lg" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus aria-label="Song title" maxLength={200} required />
+      <form onSubmit={submit} className="mt-1 flex max-w-xl flex-wrap gap-2">
+        <input className="input min-w-0 flex-1 basis-56 text-lg" value={title} onChange={(e) => setTitle(e.target.value)} autoFocus aria-label="Song title" maxLength={200} required />
         <button className="btn-primary">Save</button>
         <button type="button" className="btn-quiet" onClick={() => { setEditing(false); setTitle(song.title); }}>Cancel</button>
         {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
       </form>
     );
   return (
-    <h1 className="mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight">
-      <span className="min-w-0 break-words">{song.title}</span>
-      <button className="no-print btn-quiet px-2 py-1 text-xs font-normal" onClick={() => setEditing(true)} aria-label="Rename song">Rename</button>
+    <h1 className="mt-1 text-2xl font-semibold tracking-tight [overflow-wrap:anywhere]">
+      {song.title}
+      <button className="no-print btn-quiet ml-2 px-2 py-1 align-middle text-xs font-normal" onClick={() => setEditing(true)} aria-label="Rename song">Rename</button>
     </h1>
   );
 }

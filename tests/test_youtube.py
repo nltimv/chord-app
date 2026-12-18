@@ -68,6 +68,8 @@ def test_import_flow(make_client, media_files, monkeypatch):
     assert song["title"] == "A Song Title"
     assert song["source"] == "youtube"
     assert song["source_url"] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    # The chords are found without being asked.
+    assert [a["quality"] for a in song["analyses"]] == ["standard"]
 
 
 def test_import_failure_message(make_client, monkeypatch):

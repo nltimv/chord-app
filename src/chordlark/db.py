@@ -120,6 +120,10 @@ MIGRATIONS: list[str] = [
         WHERE quality = 'fast' AND state IN ('queued', 'running');
     DELETE FROM timings WHERE quality = 'fast';
     """,
+    # 6: an analysis can find the chords on beats someone corrected by hand (JSON, GivenBeats).
+    """
+    ALTER TABLE analyses ADD COLUMN beats TEXT;
+    """,
 ]
 
 

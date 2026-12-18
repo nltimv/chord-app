@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from typing import Protocol
@@ -46,6 +47,31 @@ STAGE_START = {
 # (phase 0, 4 cores). Updated after each run with a moving average.
 DEFAULT_SECONDS_PER_SONG_SECOND = {"standard": 0.04, "best": 1.6}
 
+@dataclass(frozen=True)
+class GivenBeats:
+    """Beats and bar lines to use instead of finding them: the ones someone corrected by hand.
+    ``bar_lines`` are indices into ``beats``; no bar lines (or no ``beats_per_bar``) means no
+    meter."""
+
+    beats: list[float]
+    bar_lines: list[int] = field(default_factory=list)
+    beats_per_bar: int | None = None
+    name: str = "corrected by hand"  # for MadeWith.beats
+
+    def to_json(self) -> dict:
+        return {"beats": self.beats, "bar_lines": self.bar_lines,
+                "beats_per_bar": self.beats_per_bar, "name": self.name}
+
+    @classmethod
+    def from_json(cls, d: dict) -> GivenBeats:
+        return cls(
+            beats=[float(t) for t in d["beats"]],
+            bar_lines=[int(i) for i in d.get("bar_lines", [])],
+            beats_per_bar=d.get("beats_per_bar"),
+            name=str(d.get("name") or "corrected by hand"),
+        )
+
+
 ProgressFn = Callable[[Stage, float], None]
 CancelFn = Callable[[], bool]
 
@@ -67,6 +93,7 @@ class Analyzer(Protocol):
         quality: Quality,
         on_progress: ProgressFn,
         should_cancel: CancelFn,
+        beats: GivenBeats | None = None,
     ) -> ChordSheet: ...
 
 

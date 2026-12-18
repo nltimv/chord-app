@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -17,6 +18,7 @@ from ..deps import jobs as get_jobs
 from ..deps import require_user
 from ..deps import settings as get_settings
 
+log = logging.getLogger(__name__)
 router = APIRouter(dependencies=[Depends(require_user)])
 
 
@@ -32,7 +34,7 @@ def song_detail(db, song_id: str, owner: str | None) -> dict:
 
 @router.post("/songs", status_code=201)
 async def upload_song(request: Request, settings=Depends(get_settings), db=Depends(get_db),
-                      user: User = Depends(require_user)):  # fmt: skip
+                      jobs=Depends(get_jobs), user: User = Depends(require_user)):  # fmt: skip
     length = request.headers.get("content-length")
     if length and length.isdigit() and int(length) > settings.max_upload_bytes + 1024 * 1024:
         raise HTTPException(413, f"This file is too big. The limit is {settings.max_upload_mb} MB.")
@@ -57,6 +59,11 @@ async def upload_song(request: Request, settings=Depends(get_settings), db=Depen
         )
     finally:
         up.path.unlink(missing_ok=True)
+    # Find the chords straight away (or queue them behind the songs already waiting).
+    try:
+        jobs.enqueue(song_id, "standard", owner=user.owner)
+    except Exception:  # the upload itself worked; the chords can be found by hand
+        log.exception("Could not queue an analysis for uploaded song %s", song_id)
     return song_detail(db, song_id, user.owner)
 
 

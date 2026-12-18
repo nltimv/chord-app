@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -151,9 +152,11 @@ def download(vid: str, dest_dir: Path, settings: Settings, keep_video: bool, on_
 
 
 class Importer:
-    def __init__(self, settings: Settings, db: Database):
+    def __init__(self, settings: Settings, db: Database,
+                 on_song: Callable[[str, str], object] | None = None):
         self.settings = settings
         self.db = db
+        self.on_song = on_song  # called with (song id, owner id) once a song is in the library
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="youtube-import")
 
     @property
@@ -195,6 +198,11 @@ class Importer:
                 keep_video=keep_video and self.settings.keep_video, owner_id=owner_id,
             )  # fmt: skip
             self._set(iid, state="done", progress=1.0, song_id=song_id, finished_at=now())
+            if self.on_song:
+                try:
+                    self.on_song(song_id, owner_id)
+                except Exception:  # the import itself worked; the chords can be found by hand
+                    log.exception("Could not queue an analysis for imported song %s", song_id)
         except ImportError_ as e:
             self._set(iid, state="failed", error=str(e), finished_at=now())
         except media.MediaError as e:
