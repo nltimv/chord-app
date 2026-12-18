@@ -5,7 +5,7 @@ import { computeBars } from "./sheet";
 import {
   parseChordName,
   allLabels, displayLabel, formatChord, formatKey, isValidLabel, makeLabel, parseNote, shapeKey,
-  simplifyLabel, suggestCapo, toLabel, parse, transposeLabel,
+  simplifyLabel, suggestCapo, toLabel, parse, transposeLabel, formatTuning, offStandard, tuningCents,
 } from "./theory";
 import type { Mode } from "./types";
 
@@ -20,6 +20,7 @@ interface Cases {
   capo: { chords: [string, number][]; capo: number; shapes: string[] }[];
   display: { label: string; transpose: number; capo: number; simple: boolean; key: KeySpec; expected: string }[];
   bars: { n_beats: number; downbeat_indices: number[]; beats_per_bar: number | null; bar_offset: number; expected: number[][] }[];
+  tuning: { a4: number; cents: number; off_standard: boolean; text: string }[];
 }
 
 // The same cases as tests/test_theory.py.
@@ -67,6 +68,19 @@ describe("shared theory cases", () => {
   it.each(cases.bars)("computes bars (offset $bar_offset)", (c) => {
     const got = computeBars(c.n_beats, c.downbeat_indices, c.beats_per_bar, c.bar_offset);
     expect(got.map((b) => [b.start, b.end, b.number])).toEqual(c.expected);
+  });
+});
+
+describe("tuning", () => {
+  it.each(cases.tuning)("A = $a4 Hz", (c) => {
+    expect(tuningCents(c.a4)).toBe(c.cents);
+    expect(offStandard(c.a4)).toBe(c.off_standard);
+    expect(formatTuning(c.a4)).toBe(c.text);
+  });
+
+  it("is unknown in sheets from before it was kept", () => {
+    expect(offStandard(null)).toBe(false);
+    expect(offStandard(undefined)).toBe(false);
   });
 });
 

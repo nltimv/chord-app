@@ -53,11 +53,9 @@ def estimate_tuning(y: np.ndarray, sr: int = SAMPLE_RATE) -> float:
     with the nearest equal-tempered note; the louder a peak, the more it counts. The offsets are
     averaged as angles, so -0.49 and +0.49 (both almost half-way between two notes) agree.
     """
-    import librosa
-
     if len(y) < TUNING_FFT:  # too short to tell
         return 0.0
-    mag = np.abs(librosa.stft(y, n_fft=TUNING_FFT, hop_length=TUNING_FFT // 2, center=False))
+    mag = _spectrogram(np.asarray(y, dtype=np.float32), TUNING_FFT, TUNING_FFT // 2)
     lo = max(2, int(TUNING_RANGE_HZ[0] * TUNING_FFT / sr))
     hi = min(mag.shape[0] - 2, int(TUNING_RANGE_HZ[1] * TUNING_FFT / sr))
     m = mag[lo - 1 : hi + 2]
@@ -77,6 +75,17 @@ def estimate_tuning(y: np.ndarray, sr: int = SAMPLE_RATE) -> float:
     if abs(z) < 1e-12:
         return 0.0
     return float(np.angle(z) / (2 * np.pi))
+
+
+def _spectrogram(y: np.ndarray, n_fft: int, hop: int, block: int = 128) -> np.ndarray:
+    """Magnitudes (bins, frames) of Hann-windowed frames, as ``librosa.stft(center=False)``
+    gives them, in blocks to keep memory down. Plain numpy, so the mock analyzer can use it."""
+    window = (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n_fft) / n_fft)).astype(np.float32)
+    frames = np.lib.stride_tricks.sliding_window_view(y, n_fft)[::hop]
+    out = np.empty((n_fft // 2 + 1, len(frames)), dtype=np.float32)
+    for i in range(0, len(frames), block):
+        out[:, i : i + block] = np.abs(np.fft.rfft(frames[i : i + block] * window, axis=1)).T
+    return out
 
 
 def cqt_features(y: np.ndarray, sr: int = SAMPLE_RATE, tuning: float = 0.0) -> np.ndarray:

@@ -9,6 +9,7 @@ Labels use Harte syntax as mir_eval does: ``G:maj``, ``E:min7``, ``D:maj/3``, ``
 
 from __future__ import annotations
 
+import math
 import re
 from dataclasses import dataclass
 from typing import Literal
@@ -288,3 +289,34 @@ def display_label(label: str, *, transpose: int = 0, capo: int = 0, simple: bool
 def all_labels() -> list[str]:
     """The full vocabulary without slash chords: 12 roots × 14 qualities, plus N and X."""
     return [f"{SHARP_NAMES[r]}:{q}" for r in range(12) for q in QUALITIES] + ["N", "X"]
+
+
+# Tuning: what A above middle C is tuned to. Standard pitch is A = 440 Hz; some recordings are a
+# little higher or lower (A = 432 Hz, old tapes running fast, a band that tuned to a piano).
+STANDARD_A4_HZ = 440.0
+# From this many cents (hundredths of a semitone) off, an instrument tuned to A = 440 Hz is
+# heard to be out of tune with the recording.
+OFF_STANDARD_CENTS = 10
+
+
+def _round_half_up(x: float) -> int:
+    return math.floor(x + 0.5)  # as JavaScript's Math.round, so both sides show the same
+
+
+def a4_hz(semitones: float) -> float:
+    """A above middle C, to 0.1 Hz, in a recording tuned ``semitones`` away from standard."""
+    return _round_half_up(STANDARD_A4_HZ * 2 ** (semitones / 12) * 10) / 10
+
+
+def tuning_cents(a4: float) -> int:
+    """How far A = ``a4`` Hz is from A = 440 Hz, in cents (negative: flat)."""
+    return _round_half_up(1200 * math.log2(a4 / STANDARD_A4_HZ))
+
+
+def off_standard(a4: float | None) -> bool:
+    """Whether a recording tuned to A = ``a4`` Hz is out of tune with standard pitch."""
+    return a4 is not None and abs(tuning_cents(a4)) >= OFF_STANDARD_CENTS
+
+
+def format_tuning(a4: float) -> str:
+    return f"A = {_round_half_up(a4)} Hz"

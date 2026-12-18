@@ -119,6 +119,9 @@ class ChordSheet(BaseModel):
     version: Literal[1] = 1
     duration_s: float = Field(gt=0, le=6 * 3600)
     tempo_bpm: float | None = Field(default=None, gt=0, le=400)
+    # What A above middle C is tuned to in the recording (standard: 440), as found with the
+    # chords; None in sheets from before 0.4.
+    tuning_hz: float | None = Field(default=None, ge=400, le=480)
     beats_per_bar: int | None = Field(default=None, ge=2, le=12)
     bar_offset: int = Field(default=0, ge=-11, le=11)
     key: Key | None = None  # the main key (where the key changes: the one most of the song is in)

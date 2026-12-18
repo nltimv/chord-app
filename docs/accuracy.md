@@ -68,7 +68,10 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
   over a C bass) is not written either.
 - **Bar lines one beat off.** If the downbeat is found on the wrong beat, every chord change looks
   shifted. Use **Move bar lines** (← 1 beat / 1 beat →, in Edit mode) to fix the whole song at
-  once.
+  once, or **Start a bar here** where it goes wrong (see [Fixing the beat](#fixing-the-beat)).
+- **The beat at half or twice the speed**, or **between the real beats**: a ballad counted at
+  double time, a shuffle counted on the off-beats. Fix it with **Twice as many beats**, **Half as
+  many beats** or **Move beats half a beat**.
 - **A change a beat early or late.** A single chord change can land a beat off, mostly where the
   harmony moves on a weak beat. In Edit mode, click the chord and use **Move where it starts**
   (or [ and ]) to shift it by a beat.
@@ -77,9 +80,14 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 - **Songs where the voice carries the harmony**, a cappella, heavy distortion, or dense
   orchestration.
 - **Meters other than 3 and 4**, such as 6/8 or 7/8, are shown as 3 or 4, or as plain beats.
-- **Tuning**: a recording tuned up to almost a quarter tone sharp or flat is corrected. A guitar
-  tuned down a half step sounds a semitone lower, and its chords are named as they sound (E♭, not
-  E). A recording whose tuning drifts is corrected by its average.
+- **Tuning**: a recording tuned up to almost a quarter tone (50 cents) sharp or flat is corrected,
+  and its page shows what A is tuned to (to the nearest hertz; on resampled test songs the
+  tuning is found to within 2 cents, about 0.5 Hz). From 10 cents off (A = 437 or 443 Hz), the
+  page says so and what to set your tuner to. Further than a quarter tone off, a recording is
+  closer to the next semitone: its chords are named a semitone up or down, and its tuning is
+  measured from there. A guitar tuned down a half step sounds a semitone lower, and its chords are named as they
+  sound (E♭, not E): use **Transpose** +1 to see the shapes played. A recording whose tuning
+  drifts is corrected by its average.
 - **Key changes** are found by key signature, so a change between a minor key and its relative
   major (A minor and C major) is not reported: both are spelled the same anyway. A section that
   leans on the IV or ♭VII chord is not reported as a change either, which means a real change by
@@ -102,6 +110,29 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
   before it carries on. Chord names follow the keys you set.
 - **Save** stores your version; **Back to detected** throws it away. Exports and prints use the
   saved chords.
+
+## Fixing the beat
+
+Chords are fitted to the beats and bars that were found first, so a wrong beat makes the chords
+look wrong too. In **Edit mode**, under **Beat and bars**:
+
+- **Beats per bar** (2 to 12): for a song in 3/4 shown in 4, or the other way round.
+- **Move bar lines** by a beat earlier or later, for the whole song.
+- **Twice as many beats** adds a beat between each two; **Half as many beats** keeps every other
+  one; **Move beats half a beat** moves every beat half a beat later. Each keeps the bars the
+  same number of beats long.
+- Click a beat for fixes there (under **This beat**): **Start a bar here** (the bars from there
+  on start on it), **Remove this beat** (a beat found where there is none), **Add a beat after
+  it** (one that was missed: halfway to the next beat), and on the first beat **Add a beat
+  before it** too.
+
+Chords and keys stay where they are in the song: a chord that changed on a removed beat changes
+on the next one. Undo works as for chords.
+
+Once the beats are right, **Find the chords again on these beats** saves your changes and runs the
+chord models on your beats and bars (skipping the beat finder, so it takes a few seconds). The
+chords you had stay on screen until you choose **Show the new chords**, which replaces the chords
+and keys you changed by hand with the new ones, on your beats.
 
 ## Measuring it yourself
 

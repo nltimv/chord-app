@@ -9,10 +9,19 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import media
+from .. import media, theory
 from ..sheet import ChordSheet, Key, KeyRegion, MadeWith, compute_bars
 from . import bass, grid
-from .base import STAGE_START, AnalysisError, CancelFn, Cancelled, ProgressFn, Quality, Stage
+from .base import (
+    STAGE_START,
+    AnalysisError,
+    CancelFn,
+    Cancelled,
+    GivenBeats,
+    ProgressFn,
+    Quality,
+    Stage,
+)
 from .key import find_key, find_key_regions
 from .repeats import pool as repeats_pool
 from .weights import weights_path
@@ -98,8 +107,11 @@ class RealAnalyzer:
         quality: Quality,
         on_progress: ProgressFn,
         should_cancel: CancelFn,
+        beats: GivenBeats | None = None,
         settings: ChordSettings | None = None,
     ) -> ChordSheet:
+        """With ``beats``, the chords are found on those beats and bar lines (someone corrected
+        them by hand) instead of on the ones found here, which also skips the slowest step."""
         if quality == Quality.BEST:
             raise AnalysisError("Best quality (with instrument separation) is not available yet.")
 
@@ -115,9 +127,13 @@ class RealAnalyzer:
         y, duration = self._decode(audio_path)
         check()
 
-        on_progress(Stage.BEATS, STAGE_START[Stage.BEATS])
-        beat_name, beats, downbeats = self._find_beats(y, duration)
-        check()
+        meter = None
+        if beats is None:
+            on_progress(Stage.BEATS, STAGE_START[Stage.BEATS])
+            beat_name, found, downbeats = self._find_beats(y, duration)
+            check()
+        else:
+            beat_name, found, downbeats, meter = _given(beats, duration)
 
         on_progress(Stage.CHORDS, STAGE_START[Stage.CHORDS])
         recognizers = [self.chord_recognizer(m) for m in settings.models]
@@ -125,7 +141,7 @@ class RealAnalyzer:
         check()
 
         on_progress(Stage.FINISHING, STAGE_START[Stage.FINISHING])
-        return _sheet(frames, duration, beats, downbeats, settings, beat_name)
+        return _sheet(frames, duration, found, downbeats, settings, beat_name, meter)
 
     def _decode(self, audio_path: Path) -> tuple[np.ndarray, float]:
         y = media.decode(audio_path, SAMPLE_RATE)
@@ -168,8 +184,18 @@ class RealAnalyzer:
         return out
 
 
+def _given(given: GivenBeats, duration: float):
+    """Given beats inside the song, their bar lines as times, and the meter to keep."""
+    beats = [t for t in given.beats if 0 <= t < duration]
+    lines = sorted({i for i in given.bar_lines if 0 <= i < len(beats)})
+    bpb = given.beats_per_bar if lines else None
+    downbeats = [beats[i] for i in lines] if bpb else []
+    return given.name, beats, downbeats, (bpb, lines if bpb else [])
+
+
 def _sheet(frames, duration: float, beats: list[float], downbeats: list[float],
-           settings: ChordSettings, beat_name: str) -> ChordSheet:
+           settings: ChordSettings, beat_name: str,
+           meter: tuple[int | None, list[int]] | None = None) -> ChordSheet:
     return build_sheet(
         duration=duration,
         beats=beats,
@@ -182,6 +208,8 @@ def _sheet(frames, duration: float, beats: list[float], downbeats: list[float],
         bass_frames=frames.bass_frames,
         repeats=settings.repeats,
         made_with=MadeWith(chords=settings.describe(), beats=beat_name.replace("-", " ")),
+        meter=meter,
+        tuning_hz=theory.a4_hz(frames.tuning) if settings.tuning else None,
     )
 
 
@@ -198,16 +226,24 @@ def build_sheet(
     chroma_frames=None,
     bass_frames=None,
     repeats: bool = False,
+    meter: tuple[int | None, list[int]] | None = None,
+    tuning_hz: float | None = None,
 ) -> ChordSheet:
     """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key.
 
     ``chroma_frames`` (pitch content per chord frame) is needed to find key changes, and
     ``bass_frames`` (bass-register energy per chord frame) to find slash chords. With
     ``repeats``, the chord evidence of repeated sections is pooled (needs ``chroma_frames``).
+    ``meter`` (beats per bar, bar line beat indices) is used as it is instead of being worked
+    out from ``downbeats``: bar lines someone set by hand. ``tuning_hz`` is what A was found to
+    be tuned to.
     """
-    db_idx = grid.snap_to_beats(beats, downbeats)
-    bpb = grid.estimate_meter(len(beats), db_idx)
-    reg = grid.regularize_downbeats(len(beats), db_idx, bpb)
+    if meter is None:
+        db_idx = grid.snap_to_beats(beats, downbeats)
+        bpb = grid.estimate_meter(len(beats), db_idx)
+        reg = grid.regularize_downbeats(len(beats), db_idx, bpb)
+    else:
+        bpb, reg = meter
     bounds = grid.unit_boundaries(beats, duration)
     probs = grid.unit_probs(frame_probs, frame_times, bounds)
     if repeats and chroma_frames is not None:
@@ -231,6 +267,7 @@ def build_sheet(
     return ChordSheet(
         duration_s=duration,
         tempo_bpm=grid.estimate_tempo(beats),
+        tuning_hz=tuning_hz,
         beats_per_bar=bpb,
         bar_offset=0,
         key=main,

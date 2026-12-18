@@ -1,4 +1,5 @@
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -83,3 +84,16 @@ def test_flat_input_normalises_to_sharps():
 def test_capo_tie_goes_to_lower():
     # C and G are open at capo 0; at capo 5 they become G and D, also open: keep 0.
     assert theory.suggest_capo([("C:maj", 1), ("G:maj", 1)]).capo == 0
+
+
+@pytest.mark.parametrize("case", CASES["tuning"], ids=lambda c: str(c["a4"]))
+def test_tuning(case):
+    assert theory.tuning_cents(case["a4"]) == case["cents"]
+    assert theory.off_standard(case["a4"]) is case["off_standard"]
+    assert theory.format_tuning(case["a4"]) == case["text"]
+
+
+def test_tuning_from_the_estimate():
+    assert theory.a4_hz(0) == 440.0
+    assert theory.a4_hz(12 * math.log2(432 / 440)) == 432.0
+    assert not theory.off_standard(None)

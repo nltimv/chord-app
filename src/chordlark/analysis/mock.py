@@ -1,4 +1,7 @@
-"""A deterministic fake analyzer for tests and UI work (ANALYZER=mock). No models, no torch."""
+"""A deterministic fake analyzer for tests and UI work (ANALYZER=mock). No models, no torch.
+
+Only the tuning is found for real (it takes plain numpy), so the app can be tested with songs
+that are not tuned to A = 440 Hz."""
 
 from __future__ import annotations
 
@@ -8,7 +11,17 @@ from pathlib import Path
 
 from .. import media, theory
 from ..sheet import ChordSegment, ChordSheet, Key, KeyRegion, MadeWith
-from .base import STAGE_START, AnalysisError, CancelFn, Cancelled, ProgressFn, Quality, Stage
+from .base import (
+    STAGE_START,
+    AnalysisError,
+    CancelFn,
+    Cancelled,
+    GivenBeats,
+    ProgressFn,
+    Quality,
+    Stage,
+)
+from .recognize import SAMPLE_RATE, estimate_tuning
 
 TEMPO = 120.0
 FIRST_BEAT = 0.5
@@ -38,37 +51,56 @@ class MockAnalyzer:
         quality: Quality,
         on_progress: ProgressFn,
         should_cancel: CancelFn,
+        beats: GivenBeats | None = None,
     ) -> ChordSheet:
         if quality == Quality.BEST:
             raise AnalysisError("Best quality (with instrument separation) is not available yet.")
         if audio_path.name == "crash-me.m4a":  # used by the job tests
             os._exit(3)
         duration = media.probe(audio_path).duration_s
-        for stage in (Stage.READING, Stage.BEATS, Stage.CHORDS, Stage.FINISHING):
+        tuning = theory.a4_hz(estimate_tuning(media.decode(audio_path, SAMPLE_RATE), SAMPLE_RATE))
+        stages = (Stage.READING, Stage.BEATS, Stage.CHORDS, Stage.FINISHING)
+        for stage in stages if beats is None else [s for s in stages if s != Stage.BEATS]:
             if should_cancel():
                 raise Cancelled()
             on_progress(stage, STAGE_START[stage])
             time.sleep(self.delay_s)
-        return mock_sheet(duration, quality)
+        return mock_sheet(duration, quality, beats, tuning)
 
 
-def mock_sheet(duration: float, quality: Quality = Quality.STANDARD) -> ChordSheet:
+def mock_sheet(duration: float, quality: Quality = Quality.STANDARD,
+               given: GivenBeats | None = None, tuning_hz: float = 440.0) -> ChordSheet:
     """C–G–Am–F, one chord per 4/4 bar at 120 BPM, starting with a half-second pickup (and a
-    step up to D♭ at bar 17 in songs of a minute or more)."""
-    period = 60.0 / TEMPO
-    beats = []
-    t = FIRST_BEAT
-    while t < duration - 1e-6:
-        beats.append(round(t, 3))
-        t += period
-    downbeats = beats[::4]
-    modulate = duration >= MODULATION_MIN_S and len(beats) > (MODULATION_BAR - 1) * 4
+    step up to D♭ at bar 17 in songs of a minute or more). With ``given`` beats, one chord per
+    bar of those (every four beats without bar lines)."""
+    from .grid import estimate_tempo
+
+    if given is None:
+        period = 60.0 / TEMPO
+        beats = []
+        t = FIRST_BEAT
+        while t < duration - 1e-6:
+            beats.append(round(t, 3))
+            t += period
+        starts = list(range(0, len(beats), 4))
+        bpb: int | None = 4
+        tempo = TEMPO
+        beats_model = "mock final0"
+    else:
+        beats = list(given.beats)
+        bpb = given.beats_per_bar if given.bar_lines else None
+        starts = sorted(given.bar_lines) if bpb else list(range(0, len(beats), 4))
+        tempo = estimate_tempo(beats)
+        beats_model = given.name
+    downbeats = [beats[i] for i in starts] if bpb else []
+    modulate = duration >= MODULATION_MIN_S and len(starts) >= MODULATION_BAR
     chords: list[ChordSegment] = []
-    if beats and beats[0] > 0:
-        chords.append(ChordSegment(start=0.0, end=beats[0], label="N", confidence=0.9))
-    for bar, start_i in enumerate(range(0, len(beats), 4)):
+    first = beats[starts[0]] if starts else duration
+    if first > 0:
+        chords.append(ChordSegment(start=0.0, end=first, label="N", confidence=0.9))
+    for bar, start_i in enumerate(starts):
         start = beats[start_i]
-        end = beats[start_i + 4] if start_i + 4 < len(beats) else duration
+        end = beats[starts[bar + 1]] if bar + 1 < len(starts) else duration
         label, alts = PROGRESSION[bar % len(PROGRESSION)]
         if modulate and bar >= MODULATION_BAR - 1:
             label = theory.transpose_label(label, 1)
@@ -79,16 +111,16 @@ def mock_sheet(duration: float, quality: Quality = Quality.STANDARD) -> ChordShe
                                    alts=alts))
     if chords and chords[-1].end < duration:
         chords.append(ChordSegment(start=chords[-1].end, end=duration, label="N", confidence=0.9))
-    beats_model = "mock final0"
     keys = []
     if modulate:
-        change = beats[(MODULATION_BAR - 1) * 4]
+        change = beats[starts[MODULATION_BAR - 1]]
         keys = [KeyRegion(start=0.0, end=change, tonic="C", mode="major", confidence=0.8),
                 KeyRegion(start=change, end=duration, tonic="Db", mode="major", confidence=0.8)]
     return ChordSheet(
         duration_s=duration,
-        tempo_bpm=TEMPO,
-        beats_per_bar=4,
+        tempo_bpm=tempo,
+        tuning_hz=tuning_hz,
+        beats_per_bar=bpb,
         key=Key(tonic="C", mode="major", confidence=0.8),
         keys=keys,
         beats=beats,

@@ -301,3 +301,24 @@ export function parseChordName(text: string): TypedChord | null {
   const root = note(m[1], m[2]);
   return { root, quality, bass: bass === root ? null : bass };
 }
+
+// Tuning: what A above middle C is tuned to. Standard pitch is A = 440 Hz; some recordings are a
+// little higher or lower (A = 432 Hz, old tapes running fast, a band that tuned to a piano).
+export const STANDARD_A4_HZ = 440;
+// From this many cents (hundredths of a semitone) off, an instrument tuned to A = 440 Hz is
+// heard to be out of tune with the recording.
+export const OFF_STANDARD_CENTS = 10;
+
+/** How far A = `a4` Hz is from A = 440 Hz, in cents (negative: flat). */
+export function tuningCents(a4: number): number {
+  return Math.round(1200 * Math.log2(a4 / STANDARD_A4_HZ));
+}
+
+/** Whether a recording tuned to A = `a4` Hz is out of tune with standard pitch. */
+export function offStandard(a4: number | null | undefined): a4 is number {
+  return a4 != null && Math.abs(tuningCents(a4)) >= OFF_STANDARD_CENTS;
+}
+
+export function formatTuning(a4: number): string {
+  return `A = ${Math.round(a4)} Hz`;
+}

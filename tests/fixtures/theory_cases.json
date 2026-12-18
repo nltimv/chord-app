@@ -123,5 +123,13 @@
      "expected": []},
     {"n_beats": 0, "downbeat_indices": [], "beats_per_bar": 4, "bar_offset": 0,
      "expected": []}
+  ],
+  "tuning": [
+    {"a4": 440.0, "cents": 0, "off_standard": false, "text": "A = 440 Hz"},
+    {"a4": 432.0, "cents": -32, "off_standard": true, "text": "A = 432 Hz"},
+    {"a4": 445.1, "cents": 20, "off_standard": true, "text": "A = 445 Hz"},
+    {"a4": 442.0, "cents": 8, "off_standard": false, "text": "A = 442 Hz"},
+    {"a4": 437.4, "cents": -10, "off_standard": true, "text": "A = 437 Hz"},
+    {"a4": 452.5, "cents": 48, "off_standard": true, "text": "A = 453 Hz"}
   ]
 }

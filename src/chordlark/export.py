@@ -130,6 +130,8 @@ def _header(sheet: ChordSheet, opts: ExportOptions) -> list[str]:
         parts.append(f"{round(sheet.tempo_bpm)} BPM")
     if sheet.beats_per_bar:
         parts.append(f"{sheet.beats_per_bar}/4")
+    if theory.off_standard(sheet.tuning_hz):
+        parts.append(f"tuned to {theory.format_tuning(sheet.tuning_hz)}")
     if opts.capo:
         parts.append(f"Capo {opts.capo} (chords shown as you play them)")
     if opts.simple:
@@ -183,6 +185,8 @@ def to_chordpro(sheet: ChordSheet, title: str, opts: ExportOptions) -> str:
         lines.append(f"{{tempo: {round(sheet.tempo_bpm)}}}")
     if sheet.beats_per_bar:
         lines.append(f"{{time: {sheet.beats_per_bar}/4}}")
+    if theory.off_standard(sheet.tuning_hz):
+        lines.append(f"{{comment: Tuned to {theory.format_tuning(sheet.tuning_hz)}}}")
     if opts.capo:
         lines.append(f"{{capo: {opts.capo}}}")
         lines.append(f"{{comment: Capo {opts.capo}: chords are shown as you play them}}")

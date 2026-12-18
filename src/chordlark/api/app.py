@@ -91,7 +91,10 @@ def create_app(settings: Settings, host: str | None = None, start_jobs: bool = T
             songs_per_worker=settings.songs_per_worker,
         ),
     )
-    importer = Importer(settings, db)
+    # A song is analysed as soon as it is in the library: no need to ask.
+    importer = Importer(
+        settings, db, on_song=lambda song_id, owner: jobs.enqueue(song_id, "standard", owner=owner)
+    )
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):

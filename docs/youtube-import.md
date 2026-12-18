@@ -21,7 +21,7 @@ EXPERIMENTAL_YOUTUBE_IMPORT=true
 
 and restart (`docker compose up -d`). "Import from YouTube" then appears in the library. Paste a
 link, choose whether to keep the video, and press **Import**. When it is done the song opens like
-any upload.
+any upload, and its chords are found straight away.
 
 Outside Docker, install the extra (`uv sync --extra youtube`) and have Node.js, Deno or Bun on the
 `PATH`: yt-dlp needs a JavaScript runtime for YouTube. The Docker image includes Node.js for this.

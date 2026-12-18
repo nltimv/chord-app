@@ -62,6 +62,18 @@ def test_runs_on_shifted_songs_agree_with_the_plain_run():
     assert frames.probs[:, BTC_LABELS.index("X")].max() == 0
 
 
+def test_spectrogram_is_librosas():
+    import librosa
+
+    from chordlark.analysis.recognize import _spectrogram
+
+    y = synth_song(progression=("C:maj", "G:maj"), bars=2, seed=1).audio.astype(np.float32)
+    want = np.abs(librosa.stft(y, n_fft=2048, hop_length=512, center=False))
+    got = _spectrogram(y, 2048, 512, block=7)  # blocks that don't divide the frames evenly
+    assert got.shape == want.shape
+    assert np.allclose(got, want, atol=1e-4 * want.max())
+
+
 def test_tuning_is_estimated_and_corrected():
     song = synth_song(progression=("C:maj", "G:maj"), bars=4, seed=2)
     assert abs(estimate_tuning(song.audio, song.sr)) < 0.03

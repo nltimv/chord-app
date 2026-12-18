@@ -11,9 +11,10 @@ one), save.
 ## What it does
 
 - **Library**: upload songs (audio or video), search, rename, delete.
-- **Find chords**: the beat and the bar lines, then the chords, with two chord models listening
-  together and a correction for recordings that are a little sharp or flat. A 4-minute song takes
-  about 10 seconds on a 4-core machine (see [docs/phase0.md](docs/phase0.md)).
+- **Find chords**: as soon as a song is added (songs added together wait their turn), the beat
+  and the bar lines, then the chords, with two chord models listening together and a correction
+  for recordings that are a little sharp or flat. A 4-minute song takes about 10 seconds on a
+  4-core machine (see [docs/phase0.md](docs/phase0.md)).
 - **Play along**: the current chord large, the next chord, the beat within the bar, and either a
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
   scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch. The
@@ -22,6 +23,10 @@ one), save.
 - **Keys**: the grid and the timeline show the key at the start and at every key change, and
   chords are named in the key they are in (B♭, not A♯, after a step up from A). Click a key to
   change it, move the key change or remove it.
+- **Tuning**: what A is tuned to in the recording (standard is A = 440 Hz). A recording tuned
+  10 cents or more away, such as A = 432 Hz or an old tape running a little fast, says so, with
+  what to set your tuner to; its chords are named as the nearest ones. Songs whose chords were
+  found before 0.4 show it after "Find chords again".
 - **Transpose**, **capo** (with a suggestion for open shapes, such as "Capo 2: play G, C, D, Em"),
   and **simple chords** (on by default: G7 shows as G, Am7 as Am, D/F♯ as D).
 - **Slash chords**: where the bass clearly plays another note than the root, the chord is written
@@ -30,8 +35,11 @@ one), save.
 - **Fix chords** in **Edit mode** (off by default, so playing along never changes anything): a
   chord changes from the beat you click on, to the model's alternatives, any root, chord type and
   bass note, or a name you type (Am, F♯7, B♭/D). Move where a chord starts by a beat, remove a
-  change, start a new key from a beat, move the bar lines by a beat. Undo, save, and "Back to
-  detected" at any time.
+  change, start a new key from a beat. Undo, save, and "Back to detected" at any time.
+- **Fix the beat** in Edit mode: beats per bar, the bar lines by a beat, twice or half as many
+  beats, beats half a beat later, and at a single beat: start a bar there, remove the beat, or
+  add a missed one. Then find the chords again on the corrected beats (see
+  [Fixing the beat](docs/accuracy.md#fixing-the-beat)).
 - **Log in** with one password, or with **single sign-on** (OpenID Connect: Authentik, Keycloak,
   Google, …) where everyone has their own songs (see
   [configuration](docs/configuration.md#single-sign-on-authoidc)).

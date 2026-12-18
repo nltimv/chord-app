@@ -26,7 +26,6 @@ async function songWithKeyChange(page: Page, title: string) {
   // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -39,11 +38,9 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
 
-  // Find the chords (there is one level, no choice to make) and watch the progress.
-  await expect(page.getByText(/^This song takes/)).toBeVisible();
-  await expect(page.getByRole("radio")).toHaveCount(0);
-  await page.getByRole("button", { name: "Find chords", exact: true }).click();
+  // The chords are found straight away, without a click: watch the progress.
   await expect(page.getByTestId("analysis-progress")).toBeVisible();
+  await expect(page.getByTestId("find-chords")).toHaveCount(0);
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
   await expect(page.getByTestId("key-mark")).toHaveText(["Key C"]);
 
@@ -173,7 +170,6 @@ test("the screen stays on while a song plays", async ({ page }, info) => {
   await login(page);
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
   expect(await held()).toBe(0);
 
@@ -188,7 +184,6 @@ test("chords change from the chosen beat, move by a beat, and can be typed", asy
   await login(page);
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("button", { name: "Find chords", exact: true }).click();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
   const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
   const editor = page.getByTestId("chord-editor");
@@ -372,4 +367,116 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await page.getByRole("button", { name: "Back to detected" }).click();
   await expect(marks).toHaveText(["Key C", "Key D♭"]);
   await expect(checked).toHaveAttribute("aria-checked", "false");
+});
+
+test("the beat and bars can be fixed, and the chords found again on them", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  const title = `Beat fix ${info.project.name}`;
+  await login(page);
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
+  const beats = page.getByTestId("bar-grid").locator("[data-beat]");
+  const fixes = page.getByTestId("beat-fixes");
+  const editor = page.getByTestId("chord-editor");
+  const undo = page.getByRole("button", { name: "Undo" });
+  const found = await beats.count();
+  const meta = page.getByText(/^0:24 · /);
+  await expect(meta).toHaveText("0:24 · 120 BPM · 4/4 · A = 440 Hz");
+
+  // The fixes are only offered in Edit mode.
+  await expect(fixes).toBeHidden();
+  await editMode(page);
+
+  // Three beats to a bar: the chords stay where they were in time.
+  await fixes.getByLabel("Beats per bar").selectOption("3");
+  await expect(meta).toHaveText("0:24 · 120 BPM · 3/4 · A = 440 Hz");
+  await expect(beat(3)).toHaveAttribute("aria-label", /^Bar 2, beat 1\b/);
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 2: G");
+  await undo.click();
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
+
+  // The beat found at half or twice the speed.
+  await fixes.getByRole("button", { name: "Twice as many beats" }).click();
+  await expect(beats).toHaveCount(found * 2); // a beat between each two, and one after the last
+  await expect(meta).toHaveText("0:24 · 240 BPM · 4/4 · A = 440 Hz");
+  await expect(beat(8)).toHaveAttribute("aria-label", "Bar 3, beat 1: G");
+  await undo.click();
+  await fixes.getByRole("button", { name: "Half as many beats" }).click();
+  await expect(beats).toHaveCount(Math.ceil(found / 2)); // the beats on bar lines stay
+  await expect(meta).toHaveText("0:24 · 60 BPM · 4/4 · A = 440 Hz");
+  await undo.click();
+  await expect(beats).toHaveCount(found);
+
+  // A beat found where there is none is removed: the bar it was in gets three beats.
+  await beat(5).click();
+  await editor.getByRole("button", { name: "Remove this beat" }).click();
+  await expect(beats).toHaveCount(found - 1);
+  await expect(beat(7)).toHaveAttribute("aria-label", "Bar 3, beat 1: Am");
+  await expect(beat(5)).toHaveAttribute("data-selected", "true");
+  await editor.getByRole("button", { name: "Add a beat after it" }).click();
+  await expect(beats).toHaveCount(found);
+  await expect(beat(8)).toHaveAttribute("aria-label", "Bar 3, beat 1: Am");
+  await closeEditor(page, phone);
+  await undo.click();
+  await undo.click();
+
+  // The bar lines are a beat off from bar 2: a bar starts on its third beat from there.
+  await beat(2).click();
+  await editor.getByRole("button", { name: "Start a bar here" }).click();
+  await expect(beat(2)).toHaveAttribute("aria-label", /^Bar 2, beat 1\b/);
+  await expect(beat(6)).toHaveAttribute("aria-label", /^Bar 3, beat 1\b/);
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 3: G");
+  await closeEditor(page, phone);
+
+  // Find the chords again on these beats: the changes are saved first, then each bar gets its
+  // chord from the mock analyzer.
+  page.once("dialog", (d) => d.accept());
+  await fixes.getByRole("button", { name: "Find the chords again on these beats" }).click();
+  await expect(page.getByText("You have unsaved changes.")).toBeHidden();
+  const banner = page.getByTestId("found-on-your-beats");
+  await expect(banner).toBeVisible({ timeout: 30_000 });
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 3: G");
+  page.once("dialog", (d) => d.accept());
+  await banner.getByRole("button", { name: "Show the new chords" }).click();
+  await expect(banner).toBeHidden();
+  await expect(beat(2)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
+  await expect(beat(6)).toHaveAttribute("aria-label", "Bar 3, beat 1: Am");
+  await expect(beats).toHaveCount(found);
+
+  // These are now the chords as found: the beats are as they were set, and nothing is left to find.
+  await expect(fixes.getByRole("button", { name: "Find the chords again on these beats" })).toHaveCount(0);
+  await page.reload();
+  await expect(beat(2)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
+});
+
+test("a recording not tuned to A = 440 Hz says so", async ({ page }, info) => {
+  await login(page);
+  const meta = page.getByText(/^0:24 · /);
+  const note = page.getByTestId("tuning-note");
+
+  // Tuned to A = 432 Hz: the tuning is shown, with what to set a tuner to.
+  const flat = `Tuned flat ${info.project.name}`;
+  await page.getByTestId("file-input").setInputFiles({ name: `${flat}.wav`, mimeType: "audio/wav", buffer: wav(24, 16000, 432) });
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  await expect(meta).toHaveText("0:24 · 120 BPM · 4/4 · A = 432 Hz");
+  await expect(note).toHaveText(
+    "This recording is tuned 32 cents flat: A = 432 Hz instead of 440 Hz. To play along, set your tuner to 432 Hz.");
+
+  // Exports say so, and the library shows it.
+  await page.getByText("Export ▾").click();
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: /Plain text/ }).click(),
+  ]);
+  expect(readFileSync((await download.path())!, "utf8")).toContain("· tuned to A = 432 Hz");
+  await page.getByRole("link", { name: "← All songs" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: flat })).toContainText("A = 432 Hz");
+
+  // At A = 440 Hz, only the frequency is shown.
+  await page.getByTestId("file-input").setInputFiles({ name: `In tune ${info.project.name}.wav`, mimeType: "audio/wav", buffer: wav(24) });
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  await expect(meta).toHaveText("0:24 · 120 BPM · 4/4 · A = 440 Hz");
+  await expect(note).toHaveCount(0);
 });

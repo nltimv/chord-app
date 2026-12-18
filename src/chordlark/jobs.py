@@ -39,7 +39,7 @@ GENERIC_MESSAGE = "Something went wrong while analysing this song."
 
 def child_main(conn: Connection, analyzer_kind: str, models_dir: str, threads: int) -> None:
     """Runs in the child. Receives tasks, sends progress and results back."""
-    from .analysis.base import AnalysisError, Cancelled, Quality
+    from .analysis.base import AnalysisError, Cancelled, GivenBeats, Quality
     from .analysis.mock import get_analyzer
     from .media import MediaError
 
@@ -53,7 +53,7 @@ def child_main(conn: Connection, analyzer_kind: str, models_dir: str, threads: i
             return
         if msg[0] != "analyze":
             continue
-        _, analysis_id, audio_path, quality = msg
+        _, analysis_id, audio_path, quality, beats_json = msg
         cancelled = False
 
         def should_cancel() -> bool:
@@ -70,7 +70,9 @@ def child_main(conn: Connection, analyzer_kind: str, models_dir: str, threads: i
         try:
             if analyzer is None:
                 analyzer = get_analyzer(analyzer_kind, Path(models_dir), threads)
-            sheet = analyzer.analyze(Path(audio_path), Quality(quality), on_progress, should_cancel)
+            given = GivenBeats.from_json(json.loads(beats_json)) if beats_json else None
+            sheet = analyzer.analyze(Path(audio_path), Quality(quality), on_progress,
+                                     should_cancel, beats=given)
             conn.send(("done", analysis_id, sheet.model_dump_json(), time.perf_counter() - t0))
         except Cancelled:
             conn.send(("cancelled", analysis_id))
@@ -212,8 +214,9 @@ class JobManager:
 
     # -- API --
 
-    def enqueue(self, song_id: str, quality: str, *, owner: str | None) -> str:
-        aid = models.queue_analysis(self.db, song_id, quality, owner=owner)
+    def enqueue(self, song_id: str, quality: str, *, owner: str | None,
+                beats: str | None = None) -> str:
+        aid = models.queue_analysis(self.db, song_id, quality, owner=owner, beats=beats)
         self.notify()
         return aid
 
@@ -252,7 +255,7 @@ class JobManager:
     def _claim(self) -> Any:
         with self.db.transaction() as c:
             row = c.execute(
-                "SELECT a.id, a.quality, s.audio_path, s.duration_s FROM analyses a "
+                "SELECT a.id, a.quality, a.beats, s.audio_path, s.duration_s FROM analyses a "
                 "JOIN songs s ON s.id = a.song_id WHERE a.state = 'queued' "
                 "ORDER BY a.created_at, a.rowid LIMIT 1"
             ).fetchone()
@@ -305,7 +308,7 @@ class JobManager:
         self.events.publish(aid, "stage", {"stage": Stage.READING.value,
                                            "text": STAGE_TEXT[Stage.READING], "progress": 0.0})
         try:
-            child.conn.send(("analyze", aid, str(audio), job["quality"]))
+            child.conn.send(("analyze", aid, str(audio), job["quality"], job["beats"]))
         except (OSError, BrokenPipeError):
             self._fail(aid, CRASH_MESSAGE)
             return False
@@ -383,7 +386,8 @@ class JobManager:
             aid, "done", stage=Stage.FINISHING.value, progress=1.0, sheet=sheet.model_dump_json(),
             made_with=json.dumps(sheet.made_with.model_dump()), seconds=round(seconds, 2),
         )  # fmt: skip
-        models.record_timing(self.db, job["quality"], seconds, job["duration_s"])
+        if job["beats"] is None:  # runs on given beats are much quicker: not a fair sample
+            models.record_timing(self.db, job["quality"], seconds, job["duration_s"])
         self._clear_cancel(aid)
         self.events.publish(aid, "done", {"state": "done", "seconds": round(seconds, 2)})
 

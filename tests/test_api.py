@@ -64,6 +64,24 @@ def test_upload_analyse_sse_chords(client, media_files):
     assert listed[0]["analysis"]["state"] == "done"
 
 
+def test_upload_finds_the_chords_by_itself(client, media_files):
+    song = upload(client, media_files["wav"]).json()
+    assert [a["state"] in ("queued", "running", "done") for a in song["analyses"]] == [True]
+    assert wait_done(client, song["analyses"][0]["id"])["state"] == "done"
+    assert client.get(f"/api/songs/{song['id']}").json()["has_chords"] is True
+    assert len(client.get(f"/api/songs/{song['id']}").json()["analyses"]) == 1
+
+
+def test_upload_works_if_the_analysis_cannot_be_queued(client, media_files, monkeypatch):
+    def broken(*a, **kw):
+        raise RuntimeError("queue is broken")
+
+    monkeypatch.setattr(client.app.state.jobs, "enqueue", broken)
+    r = upload(client, media_files["wav"])
+    assert r.status_code == 201
+    assert r.json()["analyses"] == []  # "Find chords" is still there to try again
+
+
 def test_second_request_returns_running_analysis(client, media_files):
     song = upload(client, media_files["wav"]).json()
     a1 = client.post(f"/api/songs/{song['id']}/analyses", json={}).json()
@@ -82,8 +100,48 @@ def test_fast_is_gone(client, media_files):
     song = upload(client, media_files["wav"]).json()
     r = client.post(f"/api/songs/{song['id']}/analyses", json={"quality": "fast"})
     assert r.status_code == 422
-    assert client.get(f"/api/songs/{song['id']}").json()["analyses"] == []
+    # Only the analysis the upload started: none at Fast.
+    assert [a["quality"] for a in client.get(f"/api/songs/{song['id']}").json()["analyses"]] == [
+        "standard"]
     assert list(client.get(f"/api/songs/{song['id']}").json()["estimates"]) == ["standard"]
+
+
+def test_find_chords_again_on_corrected_beats(client, media_files):
+    song = analysed_song(client, media_files)
+    url = f"/api/songs/{song['id']}/chords"
+    start = f"/api/songs/{song['id']}/analyses"
+    # Nothing corrected yet.
+    r = client.post(start, json={"beats": "edited"})
+    assert r.status_code == 422 and "Save your changes first" in r.json()["detail"]
+
+    # Correct the beats by hand: one beat fewer, and bars of 3 from the second beat.
+    detected = client.get(url).json()["detected"]
+    edited = json.loads(json.dumps(detected))
+    edited["beats"] = detected["beats"][:3] + detected["beats"][4:]
+    edited["beats_per_bar"] = 3
+    edited["bar_offset"] = 0
+    edited["downbeats"] = edited["beats"][1::3]
+    edited["chords"] = [{"start": 0, "end": detected["duration_s"], "label": "C:maj",
+                         "confidence": 1, "alts": []}]
+    edited["keys"] = []
+    assert client.put(url, json=edited, headers={"If-Match": "0"}).status_code == 200
+    runs = client.app.state.db.one("SELECT runs FROM timings WHERE quality = 'standard'")["runs"]
+
+    r = client.post(start, json={"beats": "edited"})
+    assert r.status_code == 202, r.text
+    assert wait_done(client, r.json()["id"])["state"] == "done"
+    view = client.get(url).json()
+    new = view["detected"]
+    assert new["beats"] == edited["beats"]
+    assert new["beats_per_bar"] == 3 and new["downbeats"] == edited["downbeats"]
+    assert new["made_with"]["beats"] == "mock final0, corrected by hand"
+    # The chords were found again on those bars (the mock gives one chord per bar).
+    assert [c["start"] for c in new["chords"][1:4]] == edited["downbeats"][:3]
+    # The edit is kept; "Back to detected" shows the new chords.
+    assert view["edited"] is not None and view["edited_analysis_id"] != view["analysis_id"]
+    # A run on given beats is much quicker, so it doesn't count towards the estimates.
+    assert client.app.state.db.one(
+        "SELECT runs FROM timings WHERE quality = 'standard'")["runs"] == runs
 
 
 def test_edit_with_versions(client, media_files):
@@ -133,6 +191,32 @@ def test_export(client, media_files):
     assert r.json()["sheet"]["key"]["tonic"] == "C"
     assert client.get(f"/api/songs/{song['id']}/export?format=pdf").status_code == 422
     assert client.get(f"/api/songs/{song['id']}/export?transpose=9").status_code == 422
+
+
+def test_tuning_is_found_and_shown(client, media_files):
+    # A recording tuned to A = 440 Hz: the tuning is kept, and exports don't mention it.
+    song = analysed_song(client, media_files)
+    assert client.get(f"/api/songs/{song['id']}").json()["tuning_hz"] == 440.0
+    assert "tuned" not in client.get(f"/api/songs/{song['id']}/export?format=txt").text.lower()
+
+    # One tuned to A = 432 Hz.
+    song = upload(client, media_files["flat"]).json()
+    assert wait_done(client, song["analyses"][0]["id"])["state"] == "done"
+    url = f"/api/songs/{song['id']}"
+    assert client.get(url).json()["tuning_hz"] == 432.0
+    assert [s["tuning_hz"] for s in client.get("/api/songs").json()["songs"]][0] == 432.0
+    view = client.get(f"{url}/chords").json()
+    assert view["detected"]["tuning_hz"] == 432.0
+    assert "· tuned to A = 432 Hz" in client.get(f"{url}/export?format=txt").text
+    assert "{comment: Tuned to A = 432 Hz}" in client.get(f"{url}/export?format=chordpro").text
+
+    # An edit saved without it (as before 0.4) still has the recording's tuning.
+    edited = dict(view["detected"])
+    del edited["tuning_hz"]
+    assert client.put(f"{url}/chords", json=edited, headers={"If-Match": "0"}).status_code == 200
+    assert client.get(f"{url}/chords").json()["edited"]["tuning_hz"] == 432.0
+    assert client.get(url).json()["tuning_hz"] == 432.0
+    assert "tuned to A = 432 Hz" in client.get(f"{url}/export?format=txt").text
 
 
 def test_export_before_analysis(client, media_files):

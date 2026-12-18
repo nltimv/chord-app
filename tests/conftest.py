@@ -39,6 +39,9 @@ def media_files(tmp_path_factory) -> dict[str, Path]:
         # A video codec browsers can't play: only the sound is kept.
         "mov_mpeg4": ffmpeg(d / "clip.mov", *VIDEO, *SINE, "-shortest", "-c:v", "mpeg4",
                             "-c:a", "aac"),
+        # Tuned to A = 432 Hz instead of 440.
+        "flat": ffmpeg(d / "flat.wav", "-f", "lavfi", "-i",
+                       "sine=frequency=432:duration=3:sample_rate=44100"),
         "long": ffmpeg(d / "long.wav", "-f", "lavfi", "-i",
                        "sine=frequency=220:duration=75:sample_rate=8000"),
         "silent_video": ffmpeg(d / "noaudio.mp4", *VIDEO, "-c:v", "libx264", "-pix_fmt",

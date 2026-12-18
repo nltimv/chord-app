@@ -1,5 +1,6 @@
 // Fix a chord from the chosen beat on: type its name, pick one of the model's alternatives, or
-// choose a root and a type. Also moves where the chord starts.
+// choose a root and a type. Also moves where the chord starts, and fixes the chosen beat itself
+// (a bar starting there, a beat too many or too few).
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { keyAt, type Namer } from "../lib/display";
 import { formatTime } from "../lib/format";
@@ -21,10 +22,18 @@ export interface Entry {
   n: number; // a new number for each request
 }
 
+/** Fixes for the chosen beat; null hides one that can't be done there. */
+export interface BeatTools {
+  barHere: (() => void) | null; // null where a bar already starts
+  remove: (() => void) | null;
+  addAfter: (() => void) | null;
+  addBefore: (() => void) | null; // only at the first beat
+}
+
 const TYPES_KNOWN = "major, m, 7, maj7, m7, sus2, sus4, 6, m6, dim, aug, dim7, m7♭5 and m(maj7)";
 
 export default function ChordEditor({ sheet, selection, namer, display, entry, onSet, onType, onMove,
-  onRemoveChange, onNewKey, onClose }: {
+  onRemoveChange, onNewKey, beat, onClose }: {
   sheet: ChordSheet;
   selection: Selection;
   namer: Namer;
@@ -35,6 +44,7 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
   onMove: (steps: number) => void; // start the chord this many beats later (earlier if negative)
   onRemoveChange: () => void;
   onNewKey: (() => void) | null; // null where a new key can't start (such as where one already does)
+  beat: BeatTools | null; // null when the chosen time isn't a beat
   onClose: () => void;
 }) {
   const chord = sheet.chords[selection.chord];
@@ -240,6 +250,19 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
               Simple chords is on, so bass notes are kept but not shown.
             </p>
           )}
+        </div>
+      )}
+
+      {beat && (
+        <div data-testid="beat-tools">
+          <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">This beat</h3>
+          <div className="flex flex-wrap gap-1.5">
+            {beat.barHere && <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={beat.barHere}>Start a bar here</button>}
+            <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!beat.remove} onClick={() => beat.remove?.()}>Remove this beat</button>
+            {beat.addBefore && <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={beat.addBefore}>Add a beat before it</button>}
+            <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!beat.addAfter} onClick={() => beat.addAfter?.()}>Add a beat after it</button>
+          </div>
+          <p className="mt-1.5 text-xs text-stone-500">For a beat found where there is none, or one that was missed. A chord that changed on a removed beat changes on the next one.</p>
         </div>
       )}
 
