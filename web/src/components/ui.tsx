@@ -53,7 +53,7 @@ export function Segmented<T extends string>({ value, options, onChange, label }:
     <div role="radiogroup" aria-label={label} className="inline-flex rounded-lg bg-stone-200/70 p-0.5 dark:bg-stone-800">
       {options.map((o) => (
         <button key={o.value} role="radio" aria-checked={value === o.value} onClick={() => onChange(o.value)}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${value === o.value
+          className={`rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors sm:px-3 ${value === o.value
             ? "bg-white text-stone-900 shadow-sm dark:bg-stone-600 dark:text-white"
             : "text-stone-600 hover:text-stone-900 dark:text-stone-300 dark:hover:text-white"}`}>
           {o.label}
@@ -90,8 +90,9 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
 
 /** A sheet that slides up from the bottom (phones) or sits in a dialog (larger screens).
  * `keepKeys`: the page's keyboard shortcuts keep working while it is open. */
-export function BottomSheet({ open, onClose, title, children, keepKeys = false }: {
-  open: boolean; onClose: () => void; title: string; children: ReactNode; keepKeys?: boolean;
+/** `actions`: buttons beside Close (such as Undo, which the sheet would otherwise cover). */
+export function BottomSheet({ open, onClose, title, children, keepKeys = false, actions }: {
+  open: boolean; onClose: () => void; title: string; children: ReactNode; keepKeys?: boolean; actions?: ReactNode;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -110,7 +111,10 @@ export function BottomSheet({ open, onClose, title, children, keepKeys = false }
       <div ref={ref} tabIndex={-1} className="relative max-h-[85dvh] w-full overflow-y-auto rounded-t-2xl bg-white p-4 shadow-xl outline-none sm:max-w-lg sm:rounded-2xl dark:bg-stone-900">
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-base font-semibold">{title}</h2>
-          <button className="btn-quiet px-2 py-1" onClick={onClose} aria-label="Close">✕</button>
+          <div className="flex items-center gap-1">
+            {actions}
+            <button className="btn-quiet px-2 py-1" onClick={onClose} aria-label="Close">✕</button>
+          </div>
         </div>
         {children}
       </div>

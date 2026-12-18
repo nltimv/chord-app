@@ -191,13 +191,31 @@ export function nudgeChord(sheet: ChordSheet, i: number, steps: number): ChordSh
   return to === null ? sheet : moveChordStart(sheet, i, to);
 }
 
-/** Move bar lines by whole beats, wrapping within one bar. */
-export function moveBarLines(sheet: ChordSheet, delta: number): ChordSheet {
-  const bpb = sheet.beats_per_bar || 4;
-  let next = sheet.bar_offset + delta;
-  if (next >= bpb) next -= bpb;
-  if (next <= -bpb) next += bpb;
-  return { ...sheet, bar_offset: Math.max(-11, Math.min(11, next)) };
+/** One chord from `start` to `end` (a stretch of the song): the chords there give way to it, and
+ * the chord sounding at `end` carries on from there. */
+export function setRange(sheet: ChordSheet, start: number, end: number, label: string): ChordSheet {
+  const a = round3(Math.max(0, start));
+  const b = round3(Math.min(sheet.duration_s, end));
+  if (b - a <= TIME_TOLERANCE) return sheet;
+  const over = sheet.chords.filter((c) => c.end > a + TIME_TOLERANCE && c.start < b - TIME_TOLERANCE);
+  if (!over.length || over.every((c) => c.label === label)) return sheet;
+  const first = over[0];
+  const fresh: ChordSegment = {
+    start: a, end: b, label, confidence: 1,
+    alts: [[first.label, first.confidence] as [string, number], ...first.alts].filter(([l]) => l !== label).slice(0, 3),
+  };
+  const before = sheet.chords.filter((c) => c.start < a - TIME_TOLERANCE)
+    .map((c) => ({ ...c, end: Math.min(c.end, a), alts: [...c.alts] }));
+  const after = sheet.chords.filter((c) => c.end > b + TIME_TOLERANCE)
+    .map((c) => ({ ...c, start: Math.max(c.start, b), alts: [...c.alts] }));
+  const out = [...before, fresh, ...after].filter((c) => c.end - c.start > TIME_TOLERANCE);
+  return { ...sheet, chords: mergeRepeats(out) };
+}
+
+/** The index of the beat at time t, or -1 if t isn't on a beat. */
+export function beatIndex(sheet: ChordSheet, t: number): number {
+  const i = lastAtOrBefore(sheet.beats, t + TIME_TOLERANCE);
+  return i >= 0 && Math.abs(sheet.beats[i] - t) <= TIME_TOLERANCE ? i : -1;
 }
 
 /** Unique chords in order of first appearance (for the diagram strip). */

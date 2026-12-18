@@ -1,10 +1,11 @@
-// Fix a chord from the chosen beat on: type its name, pick one of the model's alternatives, or
-// choose a root and a type. Also moves where the chord starts, and fixes the chosen beat itself
-// (a bar starting there, a beat too many or too few).
+// Fix a chord from the chosen beat on, or for a chosen stretch: type its name, pick one of the
+// model's alternatives, or choose a root and a type. From one beat it can also move where the
+// chord starts. (Fixing the beat itself is Beat mode's job.)
 import { useLayoutEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { keyAt, type Namer } from "../lib/display";
 import { formatTime } from "../lib/format";
 import { nudgeChord, placeOf } from "../lib/sheet";
+import { theNext, these } from "../lib/selection";
 import {
   formatNote, makeLabel, parse, parseChordName, parseNote, QUALITY_NAMES, type DisplayOptions, type Quality,
 } from "../lib/theory";
@@ -22,20 +23,22 @@ export interface Entry {
   n: number; // a new number for each request
 }
 
-/** Fixes for the chosen beat; null hides one that can't be done there. */
-export interface BeatTools {
-  barHere: (() => void) | null; // null where a bar already starts
-  remove: (() => void) | null;
-  addAfter: (() => void) | null;
-  addBefore: (() => void) | null; // only at the first beat
+/** A stretch of beats chosen instead of one beat: one chord is set for just that stretch. */
+export interface Stretch {
+  place: string; // "Bars 9–10 · 8 beats"
+  length: string; // "2 bars", "6 beats"
+  end: number; // where it ends (s)
+  after: string | null; // what carries on after it: "Bar 11 goes on with D"
+  names: string[]; // the chords in it now
 }
 
 const TYPES_KNOWN = "major, m, 7, maj7, m7, sus2, sus4, 6, m6, dim, aug, dim7, m7♭5 and m(maj7)";
 
-export default function ChordEditor({ sheet, selection, namer, display, entry, onSet, onType, onMove,
-  onRemoveChange, onNewKey, beat, onClose }: {
+export default function ChordEditor({ sheet, selection, stretch, namer, display, entry, onSet, onType, onMove,
+  onRemoveChange, onNewKey, onSelectTo, onSelectBar, onClose }: {
   sheet: ChordSheet;
-  selection: Selection;
+  selection: Selection; // the chord at the start of the stretch, when there is one
+  stretch: Stretch | null;
   namer: Namer;
   display: DisplayOptions;
   entry: Entry | null;
@@ -44,7 +47,8 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
   onMove: (steps: number) => void; // start the chord this many beats later (earlier if negative)
   onRemoveChange: () => void;
   onNewKey: (() => void) | null; // null where a new key can't start (such as where one already does)
-  beat: BeatTools | null; // null when the chosen time isn't a beat
+  onSelectTo: (() => void) | null; // phones: choose where the stretch ends
+  onSelectBar: (() => void) | null; // phones: the bar the beat is in
   onClose: () => void;
 }) {
   const chord = sheet.chords[selection.chord];
@@ -132,15 +136,31 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
   return (
     <div className="space-y-4" data-testid="chord-editor">
       <div className="flex items-baseline justify-between gap-2">
-        <div>
-          <div className="chord-font text-3xl font-bold">{name(chord.label)}</div>
+        <div className="min-w-0">
+          <div className="chord-font truncate text-3xl font-bold">
+            {stretch ? stretch.names.slice(0, 4).join(" · ") + (stretch.names.length > 4 ? " …" : "") : name(chord.label)}
+          </div>
           <div className="text-xs text-stone-500" data-testid="chord-place">
-            From {placeOf(sheet, selection.t)} · {formatTime(selection.t)}–{formatTime(chord.end)}
-            {chord.confidence < 1 && ` · ${Math.round(chord.confidence * 100)}% sure`}
+            {stretch
+              ? `${stretch.place} · ${formatTime(selection.t)}–${formatTime(stretch.end)}`
+              : `From ${placeOf(sheet, selection.t)} · ${formatTime(selection.t)}–${formatTime(chord.end)}`}
+            {!stretch && chord.confidence < 1 && ` · ${Math.round(chord.confidence * 100)}% sure`}
           </div>
         </div>
-        <button className="btn-quiet px-2 py-1 text-xs" onClick={onClose}>Done</button>
+        <button className="btn-quiet shrink-0 px-2 py-1 text-xs" onClick={onClose}>Done</button>
       </div>
+      {stretch && (
+        <p className="rounded-lg bg-glow-200/40 px-3 py-2 text-sm dark:bg-amber-950/50" data-testid="stretch-note">
+          One chord for {these(stretch.length)}.{stretch.after && ` ${stretch.after}.`}
+        </p>
+      )}
+      {(onSelectTo || onSelectBar) && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-xs font-medium uppercase tracking-wide text-stone-500">Select</span>
+          {onSelectTo && <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={onSelectTo}>Select to…</button>}
+          {onSelectBar && <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={onSelectBar}>This bar</button>}
+        </div>
+      )}
 
       <form onSubmit={submit}>
         <label htmlFor="chord-name" className="mb-1.5 block text-xs font-medium uppercase tracking-wide text-stone-500">
@@ -154,10 +174,12 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
         </div>
         {typoError
           ? <p className="mt-1.5 text-xs text-red-700 dark:text-red-400" role="alert">{typoError}</p>
-          : <p id="chord-name-help" className="mt-1.5 text-xs text-stone-500">Enter sets it and goes on to the next chord.</p>}
+          : <p id="chord-name-help" className="mt-1.5 text-xs text-stone-500">
+            {stretch ? `Enter sets it for ${these(stretch.length)} and goes on to ${theNext(stretch.length)}.` : "Enter sets it and goes on to the next chord."}
+          </p>}
       </form>
 
-      <div>
+      {!stretch && <div>
         <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">Move where it starts</h3>
         <div className="flex gap-1" role="group" aria-label="Move where this chord starts">
           <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!canEarlier} onClick={() => onMove(-1)}
@@ -170,7 +192,7 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
           </button>
         </div>
         <p className="mt-1.5 text-xs text-stone-500">The chord before it gets longer or shorter.</p>
-      </div>
+      </div>}
 
       {alts.length > 0 && (
         <div>
@@ -253,24 +275,13 @@ export default function ChordEditor({ sheet, selection, namer, display, entry, o
         </div>
       )}
 
-      {beat && (
-        <div data-testid="beat-tools">
-          <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">This beat</h3>
-          <div className="flex flex-wrap gap-1.5">
-            {beat.barHere && <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={beat.barHere}>Start a bar here</button>}
-            <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!beat.remove} onClick={() => beat.remove?.()}>Remove this beat</button>
-            {beat.addBefore && <button className="btn-outline h-8 px-2.5 py-0 text-sm" onClick={beat.addBefore}>Add a beat before it</button>}
-            <button className="btn-outline h-8 px-2.5 py-0 text-sm" disabled={!beat.addAfter} onClick={() => beat.addAfter?.()}>Add a beat after it</button>
-          </div>
-          <p className="mt-1.5 text-xs text-stone-500">For a beat found where there is none, or one that was missed. A chord that changed on a removed beat changes on the next one.</p>
-        </div>
-      )}
-
       <div className="flex flex-wrap gap-2 border-t border-stone-200 pt-3 dark:border-stone-800">
-        <button className="btn-outline" disabled={selection.chord === 0} onClick={onRemoveChange}
-          title="Join this chord to the one before it">
-          Remove change
-        </button>
+        {!stretch && (
+          <button className="btn-outline" disabled={selection.chord === 0} onClick={onRemoveChange}
+            title="Join this chord to the one before it">
+            Remove change
+          </button>
+        )}
         <button className="btn-outline" disabled={!onNewKey} onClick={() => onNewKey?.()}
           title={`Start a key change at ${formatTime(selection.t)}`}>
           New key from here

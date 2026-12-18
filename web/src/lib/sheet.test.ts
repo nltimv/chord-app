@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { exportFilename, exportUrl } from "./export";
 import { pianoVoicing, fretShapes } from "./diagrams";
 import {
-  chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, moveChordStart, nudgeChord, placeOf,
-  removeChange, setLabel, splitAt, uniqueLabels,
+  beatIndex, chordIndexAt, gridBars, lastAtOrBefore, moveChordStart, nudgeChord, placeOf,
+  removeChange, setLabel, setRange, splitAt, uniqueLabels,
 } from "./sheet";
 import type { ChordSheet } from "./types";
 
@@ -53,11 +53,6 @@ describe("bars", () => {
     expect(metered).toBe(false);
     expect(bars.length).toBe(3);
   });
-  it("moves bar lines and wraps within a bar", () => {
-    expect(moveBarLines(sheet, 1).bar_offset).toBe(1);
-    expect(moveBarLines({ ...sheet, bar_offset: 3 }, 1).bar_offset).toBe(0);
-    expect(moveBarLines({ ...sheet, bar_offset: -3 }, -1).bar_offset).toBe(0);
-  });
 });
 
 describe("edits", () => {
@@ -87,6 +82,22 @@ describe("edits", () => {
   });
   it("splitting at a chord's start just relabels it", () => {
     expect(splitAt(sheet, 2.5, "D:7").chords[2].label).toBe("D:7");
+  });
+  it("sets one chord for a stretch; the chord after it carries on", () => {
+    const s = setRange(sheet, 1.5, 3.5, "D:7");
+    expect(s.chords.map((c) => [c.start, c.end, c.label])).toEqual([
+      [0, 0.5, "N"], [0.5, 1.5, "C:maj"], [1.5, 3.5, "D:7"], [3.5, 4.5, "G:maj"], [4.5, 10, "A:min"],
+    ]);
+    expect(s.chords[2]).toMatchObject({ confidence: 1, alts: [["C:maj", 0.8], ["A:min", 0.1]] });
+    expect(setRange(sheet, 2.5, 4.5, "G:maj")).toBe(sheet); // already so
+    expect(setRange(sheet, 0.5, 4.5, "C:maj").chords.map((c) => [c.start, c.end, c.label])).toEqual([
+      [0, 0.5, "N"], [0.5, 4.5, "C:maj"], [4.5, 10, "A:min"],
+    ]);
+    expect(sheet.chords).toHaveLength(4); // the original is untouched
+  });
+  it("finds the beat at a time", () => {
+    expect(beatIndex(sheet, 1)).toBe(1);
+    expect(beatIndex(sheet, 1.2)).toBe(-1);
   });
   it("lists unique chords", () => {
     expect(uniqueLabels(["N", "C:maj", "G:maj", "C:maj", "X"])).toEqual(["C:maj", "G:maj"]);
