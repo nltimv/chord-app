@@ -57,7 +57,7 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 
 - **Related chords get mixed up**: Am and C, Em and G, Dm and F share two of their three notes.
   The model's second guess is often the right one; it is listed first when you click a chord in
-  Edit mode.
+  Chords mode.
 - **Extended chords** (7ths, 6ths, sus) are often reported as the plain chord, or the other way
   round.
 - **Slash chords** are only shown with **Simple chords** off. They are found conservatively: it
@@ -67,16 +67,19 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
   hides by naming a different chord (G/D heard as D). A pedal note that is not in the chord (G
   over a C bass) is not written either.
 - **Bar lines one beat off.** If the downbeat is found on the wrong beat, every chord change looks
-  shifted. Use **Move bar lines** (← 1 beat / 1 beat →, in Edit mode) to fix the whole song at
-  once, or **Start a bar here** where it goes wrong (see [Fixing the beat](#fixing-the-beat)).
+  shifted. In Beat mode, select the whole song (or the stretch where it is off) and move the
+  **Bar lines** by a beat, or select the beat where a bar should start and choose **A bar starts
+  here** (see [Fixing the beat](#fixing-the-beat)).
 - **The beat at half or twice the speed**, or **between the real beats**: a ballad counted at
-  double time, a shuffle counted on the off-beats. Fix it with **Twice as many beats**, **Half as
-  many beats** or **Move beats half a beat**.
+  double time, a shuffle counted on the off-beats, sometimes only in one section. The tempo line
+  in Beat mode shows such a stretch as a jump to twice or half the song's tempo. Select it (or the
+  whole song) and use **Twice as many beats**, **Half as many beats** or **Half a beat →**.
 - **A change a beat early or late.** A single chord change can land a beat off, mostly where the
-  harmony moves on a weak beat. In Edit mode, click the chord and use **Move where it starts**
+  harmony moves on a weak beat. In Chords mode, click the chord and use **Move where it starts**
   (or [ and ]) to shift it by a beat.
 - **Tempo changes, rubato and free time** (solo piano, classical) confuse the beat finder; chords
-  are then fitted to a poor grid.
+  are then fitted to a poor grid. Where the music is steady but the beats found wobble, **Even
+  out** in Beat mode spaces them evenly.
 - **Songs where the voice carries the harmony**, a cappella, heavy distortion, or dense
   orchestration.
 - **Meters other than 3 and 4**, such as 6/8 or 7/8, are shown as 3 or 4, or as plain beats.
@@ -96,51 +99,76 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 
 ## Fixing chords
 
-- Click (or tap) any chord in the bar grid or the timeline. Playback jumps there and the editor
-  opens.
+- Choose **Chords** above the grid, then click (or tap) any chord in the bar grid or the
+  timeline. Playback jumps there and the editor opens.
 - **Maybe it's…** lists the model's next guesses with their probabilities.
 - Or choose a **root**, a **type** and a **bass note** (/B makes G into G/B; **Root** removes it).
   Changing the root or the type keeps the bass note. With **Simple chords** on, a bass note is
-  kept but not shown. **From** (a time) changes the chord only
-  from the beat you clicked, splitting it in two.
+  kept but not shown.
+- From one beat, the chord changes from there on, up to the next change (splitting the chord if
+  you clicked inside it). Select a stretch instead (Shift-click, drag, or click a bar number; on
+  a phone, **Select to…** or **This bar**) to set one chord for just that stretch: the chord after
+  it carries on after it. Typing a chord and Enter goes on to the next chord, or for a stretch to
+  the next stretch as long.
 - **Remove change** joins the chord to the one before it.
 - **New key from here** starts a key change at the beat you clicked.
 - Click a **key** above the grid (or on the timeline) to fix it: choose its **key note** and
   **major or minor**, **move the key change** by a bar or a beat, or **remove** it, so the key
   before it carries on. Chord names follow the keys you set.
-- **Save** stores your version; **Back to detected** throws it away. Exports and prints use the
-  saved chords.
+- **Save** stores your version; **Back to detected** (in the ⋯ menu beside Save) throws it away.
+  Undo and redo bring back the selection with each edit. Exports and prints use the saved chords.
 
 ## Fixing the beat
 
 Chords are fitted to the beats and bars that were found first, so a wrong beat makes the chords
-look wrong too. In **Edit mode**, under **Beat and bars**:
+look wrong too. Choose **Beat** above the grid. The grid then draws each beat as wide as it is
+long, shows each bar's tempo (in amber where it is far from the song's), and stripes the beats
+that are uneven: more than 15 % longer or shorter than the beats on each side of them (the three
+before and the three after). A clean tempo change is not marked, because each beat is like the
+beats on one side of it. Above the grid, a tempo line shows the whole song, with the song's
+tempo, twice it and half it marked; click it to go there. **Click on the beat** plays a click on
+every beat as the song plays (on a phone it is in the ⋯ menu), so you can hear whether the beats
+are right.
 
-- **Beats per bar** (2 to 12): for a song in 3/4 shown in 4, or the other way round.
-- **Move bar lines** by a beat earlier or later, for the whole song.
-- **Twice as many beats** adds a beat between each two; **Half as many beats** keeps every other
-  one; **Move beats half a beat** moves every beat half a beat later. Each keeps the bars the
-  same number of beats long.
-- Click a beat for fixes there (under **This beat**): **Start a bar here** (the bars from there
-  on start on it), **Remove this beat** (a beat found where there is none), **Add a beat after
-  it** (one that was missed: halfway to the next beat), and on the first beat **Add a beat
-  before it** too.
+Select what to fix: a beat, a stretch (Shift-click, drag, or click a bar number; on a phone, tap
+a beat and then **Select to…**, or under **More** choose **This bar**, **8 bars**, **To the
+end** or **Whole song**), or the whole song (Ctrl/⌘+A). The fixes work on the selection:
+
+- **Twice as many beats** adds a beat between each two (the beat was found at half the speed);
+  **Half as many beats** keeps every other one, those on the side of the first bar line. The
+  bars keep their number of beats, so the selection gets twice or half as many bars, laid out
+  from its first bar line; the bars after it follow on.
+- **Even out** spaces the beats evenly. The first selected beat and the beat after the selection
+  stay where they are (at the end of the song: the first and the last selected beat). The number
+  of beats stays the same unless you change it with − and +.
+- **← A little** and **A little →** move the beats by a tenth of a beat; **Half a beat →** moves
+  them half a beat later (beats found between the real ones).
+- **Beats per bar** (2 to 12): for the whole song, a song in 3/4 shown in 4 or the other way
+  round; for a stretch, its bars get that many beats, and the bars after it start where they did.
+- **Bar lines** (← A beat / A beat →) moves the bar lines in the selection by a beat.
+- At a single beat: **A bar starts here** (the bars from there on start on it), **Remove this
+  beat** (a beat found where there is none), **Add a beat after it** (one that was missed: halfway
+  to the next beat), and on the first beat **Add a beat before it** too. For a stretch: **Remove
+  these beats**.
+
+A note above the fixes says when a selection looks like the beat at half or twice the speed, or
+has uneven beats. **N** goes to the next uneven beat.
 
 Chords and keys stay where they are in the song: a chord that changed on a removed beat changes
 on the next one. Undo works as for chords.
 
-Once the beats are right, **Find the chords again on these beats** saves your changes and runs the
-chord models on your beats and bars (skipping the beat finder, so it takes a few seconds). The
-chords you had stay on screen until you choose **Show the new chords**, which replaces the chords
-and keys you changed by hand with the new ones, on your beats.
+Once the beats are right, **Find chords on these beats** (beside Save; on a phone, in the ⋯ menu)
+saves your changes and runs the chord models on your beats and bars (skipping the beat finder, so
+it takes a few seconds). The chords you had stay on screen until you choose **Show the new
+chords**, which replaces the chords and keys you changed by hand with the new ones, on your beats.
 
 ## Measuring it yourself
 
 There is no public number for "your songs", but you can make one:
 
 1. Open a song, correct its chords until every one is right, and **Save**.
-2. Switch on **I've checked every chord**, just above the chords (it shows once your changes
-   are saved). If the chords found were all right, you can switch it on without changing
+2. Switch on **I've checked every chord**, in the ⋯ menu beside Save (it shows once your
+   changes are saved). If the chords found were all right, you can switch it on without changing
    anything.
 3. Do this for a handful of songs, ideally of different kinds. Saving later changes keeps the
    mark; **Back to detected** removes it.

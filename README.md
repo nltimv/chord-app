@@ -5,8 +5,8 @@ finds the beat, the bars, the chords, the key and the tempo, then plays the song
 chord lit up as it goes. No GPU, no cloud service, no account.
 
 **Chords are detected automatically, and some will be wrong.** Chordlark is built to make fixing
-them quick: turn on **Edit mode**, click a chord to see what else it might be (or type the right
-one), save.
+them quick: choose **Chords** above the grid, click a chord to see what else it might be (or type
+the right one), save.
 
 ## What it does
 
@@ -32,14 +32,21 @@ one), save.
 - **Slash chords**: where the bass clearly plays another note than the root, the chord is written
   with it (D/F♯, Am/G), shown with simple chords off. Found conservatively; see
   [docs/accuracy.md](docs/accuracy.md).
-- **Fix chords** in **Edit mode** (off by default, so playing along never changes anything): a
-  chord changes from the beat you click on, to the model's alternatives, any root, chord type and
-  bass note, or a name you type (Am, F♯7, B♭/D). Move where a chord starts by a beat, remove a
-  change, start a new key from a beat. Undo, save, and "Back to detected" at any time.
-- **Fix the beat** in Edit mode: beats per bar, the bar lines by a beat, twice or half as many
-  beats, beats half a beat later, and at a single beat: start a bar there, remove the beat, or
-  add a missed one. Then find the chords again on the corrected beats (see
-  [Fixing the beat](docs/accuracy.md#fixing-the-beat)).
+- **Three modes** above the grid: **Play** (the default: a click only plays from there, so playing
+  along never changes anything), **Chords** and **Beat**. In both edit modes, click a beat to
+  select it, or select a stretch: Shift-click, drag, or click a bar number (on a phone: tap a
+  beat, then **Select to…**). Undo, redo and save are in the same place in both, and "Back to
+  detected" in the ⋯ menu beside them.
+- **Fix chords** in Chords mode: from one beat, a chord changes from there on, to the model's
+  alternatives, any root, chord type and bass note, or a name you type (Am, F♯7, B♭/D); for a
+  stretch, one chord for just that stretch. Move where a chord starts by a beat, remove a change,
+  start a new key from a beat.
+- **Fix the beat** in Beat mode, for the whole song or just a stretch: twice or half as many
+  beats, even out beats that wobble, move beats a little or half a beat, beats per bar and the
+  bar lines; at a single beat, start a bar there, remove it or add a missed one. A tempo line
+  above the grid shows where the tempo jumps or wobbles, uneven beats are striped, and a click on
+  every beat lets you hear whether they're right. Then find the chords again on the corrected
+  beats (see [Fixing the beat](docs/accuracy.md#fixing-the-beat)).
 - **Log in** with one password, or with **single sign-on** (OpenID Connect: Authentik, Keycloak,
   Google, …) where everyone has their own songs (see
   [configuration](docs/configuration.md#single-sign-on-authoidc)).
@@ -47,15 +54,17 @@ one), save.
   checked, and `chordlark eval --library` scores them (see
   [Measuring it yourself](docs/accuracy.md#measuring-it-yourself)).
 - **Export** a ChordPro chart, plain text or JSON, or print / save as PDF.
-- **Keyboard**: space plays or pauses, ← and → move one bar, Ctrl/⌘+Z undoes an edit. In Edit
-  mode: ← and → choose a beat, type a chord name and Enter to set it and go on to the next chord,
-  [ and ] start the chord a beat earlier or later, Delete joins it to the chord before (the full
-  list is under "Keyboard shortcuts" in Edit mode).
+- **Keyboard**: space plays or pauses, and in Play mode ← and → move one bar. Ctrl/⌘+Z undoes an
+  edit, Ctrl/⌘+Shift+Z redoes it. In the edit modes, ← and → choose a beat and ↑ and ↓ a bar (with
+  Shift, a stretch), and space plays from the selection. In Chords mode, type a chord name and
+  Enter to set it and go on to the next chord; [ and ] start the chord a beat earlier or later,
+  Delete joins it to the chord before. In Beat mode, D, H and E double, halve and even out the
+  selected beats (the full list is under "Keyboard shortcuts" in each edit mode).
 - **Experimental**: import from YouTube with yt-dlp (off by default; see
   [docs/youtube-import.md](docs/youtube-import.md)).
 
-It works on phones too: the grid wraps, and the chord shapes and editor open in a sheet from the
-bottom.
+It works on phones too: the grid wraps, the chord shapes and editor open in a sheet from the
+bottom, and in Beat mode the most used fixes sit in a bar at the bottom of the screen.
 
 ## Run it
 

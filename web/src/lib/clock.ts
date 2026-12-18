@@ -93,6 +93,11 @@ export class Clock {
     this.read();
   }
 
+  /** The time right now: between readings while playing, worked out from the last one. */
+  now(): number {
+    return this.playing ? this.anchorTime + ((performance.now() - this.anchorAt) / 1000) * this.rate : this.time;
+  }
+
   seek(t: number) {
     if (!this.el) return;
     const d = Number.isFinite(this.el.duration) ? this.el.duration : this.duration;

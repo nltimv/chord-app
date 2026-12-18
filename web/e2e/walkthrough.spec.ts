@@ -16,10 +16,27 @@ async function closeEditor(page: Page, phone: boolean, which = "chord-editor") {
   await expect(page.getByTestId(which)).toBeHidden();
 }
 
-async function editMode(page: Page, on = true) {
-  const toggle = page.getByRole("switch", { name: "Edit mode" });
-  if ((await toggle.getAttribute("aria-checked")) !== String(on)) await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-checked", String(on));
+/** Play, Chords or Beat. */
+async function setMode(page: Page, mode: "Play" | "Chords" | "Beat") {
+  const radio = page.getByRole("radiogroup", { name: "Mode" }).getByRole("radio", { name: mode, exact: true });
+  await radio.click();
+  await expect(radio).toHaveAttribute("aria-checked", "true");
+}
+
+/** The ⋯ menu beside Save: Back to detected, the checked mark, and more. */
+async function openMenu(page: Page) {
+  const menu = page.getByTestId("options-menu");
+  if (!(await menu.isVisible())) await page.getByRole("button", { name: "More options" }).click();
+  await expect(menu).toBeVisible();
+  return menu;
+}
+
+/** The dot on Save while there are changes to save. */
+const unsaved = (page: Page) => page.locator('[aria-label="(unsaved changes)"]');
+
+async function save(page: Page) {
+  await page.getByTestId("edit-bar").getByRole("button", { name: /^Save/ }).click();
+  await expect(unsaved(page)).toHaveCount(0);
 }
 
 async function songWithKeyChange(page: Page, title: string) {
@@ -51,7 +68,7 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await expect(page.getByTestId("current-chord")).not.toHaveText("–");
   await page.getByTestId("play").click();
 
-  // Clicking a chord plays from there; outside Edit mode, nothing else.
+  // In Play mode, clicking a chord plays from there and does nothing else.
   await page.locator('[data-beat="0"]').click();
   await expect(page.getByTestId("current-chord")).toHaveText("C");
   await expect(page.getByTestId("chord-editor")).toBeHidden();
@@ -66,8 +83,8 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await page.getByRole("button", { name: "Transpose down" }).click();
   await expect(page.getByTestId("current-chord")).toHaveText("C");
 
-  // Fix bar 2 (G) to Em, then save.
-  await editMode(page);
+  // Fix bar 2 (G) to Em in Chords mode, then save.
+  await setMode(page, "Chords");
   await page.locator('[data-beat="4"]').click();
   const editor = page.getByTestId("chord-editor");
   await expect(editor).toBeVisible();
@@ -75,13 +92,14 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await editor.getByRole("button", { name: "minor", exact: true }).click();
   await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: Em$/);
   await closeEditor(page, phone);
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("You have unsaved changes.")).toBeHidden();
+  await expect(unsaved(page)).toBeVisible();
+  await save(page);
 
-  // The edit is kept after a reload.
+  // The edit is kept after a reload; the page opens in Play mode again.
   await page.reload();
   await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: Em$/);
-  await expect(page.getByText("You're seeing your edited chords.")).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Play", exact: true })).toHaveAttribute("aria-checked", "true");
+  await expect((await openMenu(page)).getByTestId("edited-note")).toHaveText("You're seeing your edited chords.");
 
   // Export a ChordPro chart: it has the edited chord.
   await page.getByText("Export ▾").click();
@@ -102,9 +120,9 @@ test("upload, find chords, play, transpose, edit, export and print", async ({ pa
   await expect(page.getByTestId("bar-grid")).toBeVisible();
   await page.emulateMedia({ media: "screen" });
 
-  // Back to detected removes the edit.
+  // Back to detected (in the ⋯ menu) removes the edit.
   page.once("dialog", (d) => d.accept());
-  await page.getByRole("button", { name: "Back to detected" }).click();
+  await (await openMenu(page)).getByRole("button", { name: "Back to detected" }).click();
   await expect(page.locator('[data-beat="4"]')).toHaveAttribute("aria-label", /: G$/);
 
   // No sideways page scroll on any screen size.
@@ -188,15 +206,15 @@ test("chords change from the chosen beat, move by a beat, and can be typed", asy
   const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
   const editor = page.getByTestId("chord-editor");
 
-  // Outside Edit mode, clicking and typing change nothing.
+  // In Play mode, clicking and typing change nothing.
   await beat(6).click();
   await page.keyboard.press("d");
   await expect(editor).toBeHidden();
-  await expect(page.getByTestId("edit-bar")).toBeHidden();
+  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
 
-  // In Edit mode a chord changes from the chosen beat on: bar 2 is G, then D from beat 3.
-  await editMode(page);
-  await expect(page.getByTestId("edit-bar")).toBeVisible();
+  // In Chords mode a chord changes from the chosen beat on: bar 2 is G, then D from beat 3.
+  await setMode(page, "Chords");
+  await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
   await beat(6).click();
   await expect(editor.getByTestId("chord-place")).toContainText("From bar 2, beat 3");
   await editor.getByRole("button", { name: "D", exact: true }).click();
@@ -244,12 +262,11 @@ test("chords change from the chosen beat, move by a beat, and can be typed", asy
   await page.keyboard.press("Escape");
   await expect(editor).toBeHidden();
 
-  // Turning Edit mode off: clicking plays again, the changes wait to be saved.
-  await editMode(page, false);
+  // Back in Play mode, clicking plays again; the changes wait to be saved.
+  await setMode(page, "Play");
   await beat(4).click();
   await expect(editor).toBeHidden();
-  await expect(page.getByText("You have unsaved changes.")).toBeVisible();
-  await expect(page.getByTestId("edit-bar")).toBeHidden();
+  await expect(unsaved(page)).toBeVisible();
 });
 
 test("a key change is shown and chords are spelled in the new key", async ({ page }, info) => {
@@ -267,7 +284,7 @@ test("a key change is shown and chords are spelled in the new key", async ({ pag
 
   // A bass note can be set by hand: G becomes G/B, then G again. Simple chords (on by default)
   // keeps it but doesn't show it.
-  await editMode(page);
+  await setMode(page, "Chords");
   await page.locator('[data-beat="4"]').click();
   const editor = page.getByTestId("chord-editor");
   await editor.getByRole("button", { name: "Bass B", exact: true }).click();
@@ -300,9 +317,9 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   const editor = page.getByTestId("key-editor");
   const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
 
-  // Keys are only labels outside Edit mode.
+  // Keys are only labels in Play mode.
   await expect(page.getByRole("button", { name: /^Key / })).toHaveCount(0);
-  await editMode(page);
+  await setMode(page, "Chords");
 
   // The key change into D♭ moves a bar later and back: bar 17's C♯ is spelled in the key it's in.
   await marks.nth(1).click();
@@ -349,92 +366,244 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await expect(marks).toHaveText(["Key C", "Key F", "Key Em"]);
 
   // Saved keys are kept.
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("You have unsaved changes.")).toBeHidden();
+  await save(page);
   await page.reload();
   await expect(marks).toHaveText(["Key C", "Key F", "Key Em"]);
   await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
 
   // Marked as checked (for `chordlark eval --library`), it stays so; going back to the detected
   // chords removes the mark.
+  // The mark and Back to detected are in the ⋯ menu.
   const checked = page.getByRole("switch", { name: "I've checked every chord" });
+  await openMenu(page);
   await expect(checked).toHaveAttribute("aria-checked", "false");
   await checked.click();
   await expect(checked).toHaveAttribute("aria-checked", "true");
   await page.reload();
+  await openMenu(page);
   await expect(checked).toHaveAttribute("aria-checked", "true");
   page.once("dialog", (d) => d.accept());
   await page.getByRole("button", { name: "Back to detected" }).click();
   await expect(marks).toHaveText(["Key C", "Key D♭"]);
+  await openMenu(page);
   await expect(checked).toHaveAttribute("aria-checked", "false");
 });
 
-test("the beat and bars can be fixed, and the chords found again on them", async ({ page }, info) => {
+test("one chord can be set for a stretch of beats", async ({ page }, info) => {
+  const phone = info.project.name === "phone";
+  const title = `Stretch ${info.project.name}`;
+  await login(page);
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
+  const editor = page.getByTestId("chord-editor");
+  await setMode(page, "Chords");
+
+  // Bars 2 and 3 (G, Am): shift-click the last beat; on a phone, Select to… and tap it.
+  await beat(4).click();
+  if (phone) {
+    await editor.getByRole("button", { name: "Select to…" }).click();
+    await expect(page.getByTestId("select-to")).toContainText("Tap the last beat of the stretch.");
+    await expect(editor).toBeHidden();
+    await beat(11).click();
+    await expect(page.getByTestId("select-to")).toBeHidden();
+  } else {
+    await beat(11).click({ modifiers: ["Shift"] });
+  }
+  await expect(beat(4)).toHaveAttribute("data-selected", "true");
+  await expect(beat(11)).toHaveAttribute("data-selected", "true");
+  await expect(beat(12)).not.toHaveAttribute("data-selected", "true");
+  await expect(editor.getByTestId("chord-place")).toContainText("Bars 2–3");
+  await expect(editor.getByTestId("stretch-note")).toContainText("One chord for these 2 bars.");
+
+  // D for both bars; bar 4 keeps its F.
+  await editor.getByRole("button", { name: "D", exact: true }).click();
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: D");
+  await expect(beat(8)).toHaveAttribute("aria-label", "Bar 3, beat 1: D");
+  await expect(beat(12)).toHaveAttribute("aria-label", "Bar 4, beat 1: F");
+
+  // Typed and Enter: set, and on to the next two bars.
+  await page.keyboard.type("em");
+  await page.keyboard.press("Enter");
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: Em");
+  await expect(beat(12)).toHaveAttribute("data-selected", "true");
+  await expect(beat(19)).toHaveAttribute("data-selected", "true");
+  await expect(beat(20)).not.toHaveAttribute("data-selected", "true");
+
+  // Undo and redo bring the chords back, and the selection with them. On a phone they're in the
+  // sheet too, which covers the row above the grid.
+  const buttons = phone ? page.getByRole("dialog") : page.getByTestId("edit-bar");
+  await buttons.getByRole("button", { name: "Undo" }).click();
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: D");
+  await expect(beat(4)).toHaveAttribute("data-selected", "true");
+  await buttons.getByRole("button", { name: "Undo" }).click();
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
+  await buttons.getByRole("button", { name: "Redo" }).click();
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: D");
+
+  // A bar number selects the bar.
+  if (phone) await closeEditor(page, phone);
+  await page.getByRole("button", { name: "Select bar 5", exact: true }).click();
+  await expect(beat(16)).toHaveAttribute("data-selected", "true");
+  await expect(beat(19)).toHaveAttribute("data-selected", "true");
+  await expect(editor.getByTestId("stretch-note")).toContainText("One chord for this bar.");
+});
+
+test("Beat mode fixes the beat on a stretch, and the chords are found again on it", async ({ page }, info) => {
   const phone = info.project.name === "phone";
   const title = `Beat fix ${info.project.name}`;
   await login(page);
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  const grid = page.getByTestId("bar-grid");
   const beat = (n: number) => page.locator(`[data-beat="${n}"]`);
-  const beats = page.getByTestId("bar-grid").locator("[data-beat]");
-  const fixes = page.getByTestId("beat-fixes");
-  const editor = page.getByTestId("chord-editor");
+  const beats = grid.locator("[data-beat]");
+  const bar = (n: number) => page.getByRole("button", { name: `Select bar ${n}`, exact: true });
+  const panel = page.getByTestId("beat-panel");
+  const dock = page.getByTestId("beat-dock");
+  // What is selected: in the panel beside the grid, or in the bar at the bottom of a phone.
+  const place = page.getByTestId(phone ? "dock-place" : "beat-place");
+  // Twice, Half and Even out: in the panel, or in the bar at the bottom of a phone.
+  const quick = (name: string) => (phone ? dock : panel).getByRole("button", { name, exact: true });
+  // The other fixes: in the panel, or under More on a phone.
+  const more = async () => {
+    if (phone) await dock.getByRole("button", { name: "More", exact: true }).click();
+    await expect(panel).toBeVisible();
+  };
+  const closeMore = async () => {
+    if (!phone) return;
+    await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
+    await expect(panel).toBeHidden();
+  };
   const undo = page.getByRole("button", { name: "Undo" });
+  const redo = page.getByRole("button", { name: "Redo" });
+  const uneven = grid.locator('[aria-label$="(uneven)"]');
   const found = await beats.count();
   const meta = page.getByText(/^0:24 · /);
   await expect(meta).toHaveText("0:24 · 120 BPM · 4/4 · A = 440 Hz");
 
-  // The fixes are only offered in Edit mode.
-  await expect(fixes).toBeHidden();
-  await editMode(page);
+  // Beat mode: the tempo line instead of the display settings, and nothing selected yet.
+  await setMode(page, "Beat");
+  await expect(page.getByTestId("tempo-strip")).toBeVisible();
+  await expect(page.getByTestId("controls")).toBeHidden();
+  if (phone) await expect(dock).toContainText("Tap a beat to select it.");
+  else await expect(page.getByTestId("edit-help")).toBeVisible();
 
-  // Three beats to a bar: the chords stay where they were in time.
-  await fixes.getByLabel("Beats per bar").selectOption("3");
-  await expect(meta).toHaveText("0:24 · 120 BPM · 3/4 · A = 440 Hz");
-  await expect(beat(3)).toHaveAttribute("aria-label", /^Bar 2, beat 1\b/);
-  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 2: G");
-  await undo.click();
+  // Bars 2–3: a bar number, then shift-click the next (on a phone: Select to…, then tap it).
+  await bar(2).click();
+  await expect(place).toHaveText("Bar 2 · 4 beats");
+  if (phone) {
+    await dock.getByRole("button", { name: "Select to…" }).click();
+    await expect(page.getByTestId("select-to")).toBeVisible();
+    await bar(3).click();
+  } else {
+    await bar(3).click({ modifiers: ["Shift"] });
+  }
+  await expect(place).toHaveText("Bars 2–3 · 8 beats");
+
+  // Found at half the speed there: twice as many beats in just those bars (D on a keyboard).
+  // The bars keep four beats each, so there are two more; the chords stay where they were in time.
+  if (phone) await quick("Twice as many beats").click();
+  else await page.keyboard.press("d");
+  await expect(beats).toHaveCount(found + 8);
+  await expect(place).toHaveText("Bars 2–5 · 16 beats");
   await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
+  await expect(beat(12)).toHaveAttribute("aria-label", "Bar 4, beat 1: Am");
+  await expect(beat(20)).toHaveAttribute("aria-label", "Bar 6, beat 1: F");
+  await expect(meta).toHaveText("0:24 · 120 BPM · 4/4 · A = 440 Hz");
+  if (!phone) {
+    await expect(page.getByTestId("beat-tempo")).toHaveText("About 240 BPM: the song is at 120");
+    await expect(page.getByTestId("beat-hint")).toContainText("twice the song's tempo");
+  }
 
-  // The beat found at half or twice the speed.
-  await fixes.getByRole("button", { name: "Twice as many beats" }).click();
-  await expect(beats).toHaveCount(found * 2); // a beat between each two, and one after the last
-  await expect(meta).toHaveText("0:24 · 240 BPM · 4/4 · A = 440 Hz");
-  await expect(beat(8)).toHaveAttribute("aria-label", "Bar 3, beat 1: G");
-  await undo.click();
-  await fixes.getByRole("button", { name: "Half as many beats" }).click();
-  await expect(beats).toHaveCount(Math.ceil(found / 2)); // the beats on bar lines stay
-  await expect(meta).toHaveText("0:24 · 60 BPM · 4/4 · A = 440 Hz");
+  // Undo and redo take the selection with them.
   await undo.click();
   await expect(beats).toHaveCount(found);
+  await expect(place).toHaveText("Bars 2–3 · 8 beats");
+  await redo.click();
+  await expect(beats).toHaveCount(found + 8);
+  await expect(place).toHaveText("Bars 2–5 · 16 beats");
 
-  // A beat found where there is none is removed: the bar it was in gets three beats.
+  // Half as many beats undoes it (H on a keyboard).
+  if (phone) await quick("Half as many beats").click();
+  else await page.keyboard.press("h");
+  await expect(beats).toHaveCount(found);
+  await expect(beat(8)).toHaveAttribute("aria-label", "Bar 3, beat 1: Am");
+  await expect(place).toHaveText("Bars 2–3 · 8 beats");
+
+  // A beat that wobbles: bar 3's second beat, moved a little later twice, is uneven and striped.
+  await expect(uneven).toHaveCount(0);
+  await beat(9).click();
+  await expect(place).toHaveText("Bar 3, beat 2");
+  await more();
+  await panel.getByRole("button", { name: "Move this beat a little later" }).click();
+  await panel.getByRole("button", { name: "Move this beat a little later" }).click();
+  await closeMore();
+  await expect(beat(9)).toHaveAttribute("aria-label", /\(uneven\)$/);
+
+  // Even out bar 3: its first beat and the next bar's first beat stay, the beats between are
+  // spaced evenly.
+  await bar(3).click();
+  if (!phone) await expect(page.getByTestId("beat-hint")).toContainText("beats here are uneven");
+  await quick("Even out").click();
+  await expect(uneven).toHaveCount(0);
+  await expect(beats).toHaveCount(found);
+
+  // A beat found where there is none is removed: its bar gets three beats; one added back.
   await beat(5).click();
-  await editor.getByRole("button", { name: "Remove this beat" }).click();
+  await more();
+  await panel.getByRole("button", { name: "Remove this beat" }).click();
   await expect(beats).toHaveCount(found - 1);
   await expect(beat(7)).toHaveAttribute("aria-label", "Bar 3, beat 1: Am");
   await expect(beat(5)).toHaveAttribute("data-selected", "true");
-  await editor.getByRole("button", { name: "Add a beat after it" }).click();
+  await panel.getByRole("button", { name: "Add a beat after it" }).click();
   await expect(beats).toHaveCount(found);
   await expect(beat(8)).toHaveAttribute("aria-label", "Bar 3, beat 1: Am");
-  await closeEditor(page, phone);
+  await closeMore();
   await undo.click();
   await undo.click();
+
+  // Three beats to a bar in the whole song (Ctrl/⌘+A, or Whole song under More): the chords stay
+  // where they were in time.
+  if (phone) {
+    await more();
+    await panel.getByRole("button", { name: "Whole song", exact: true }).click();
+  } else {
+    await page.keyboard.press("ControlOrMeta+a");
+  }
+  await expect(page.getByTestId("beat-place")).toHaveText(`Whole song · ${found} beats`);
+  await panel.getByRole("button", { name: "Fewer beats per bar" }).click();
+  await expect(meta).toHaveText("0:24 · 120 BPM · 3/4 · A = 440 Hz");
+  await expect(beat(3)).toHaveAttribute("aria-label", /^Bar 2, beat 1\b/);
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 2: G");
+  await closeMore();
+  await undo.click();
+  await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
 
   // The bar lines are a beat off from bar 2: a bar starts on its third beat from there.
   await beat(2).click();
-  await editor.getByRole("button", { name: "Start a bar here" }).click();
+  await more();
+  await panel.getByRole("button", { name: "A bar starts here" }).click();
   await expect(beat(2)).toHaveAttribute("aria-label", /^Bar 2, beat 1\b/);
   await expect(beat(6)).toHaveAttribute("aria-label", /^Bar 3, beat 1\b/);
   await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 3: G");
-  await closeEditor(page, phone);
+  await closeMore();
 
-  // Find the chords again on these beats: the changes are saved first, then each bar gets its
-  // chord from the mock analyzer.
+  // A click on every beat, to hear whether they're right (in the ⋯ menu on a phone).
+  if (phone) await openMenu(page);
+  const click = page.getByRole("switch", { name: "Click on the beat" });
+  await click.click();
+  await expect(click).toHaveAttribute("aria-checked", "true");
+  await click.click();
+  await expect(click).toHaveAttribute("aria-checked", "false");
+
+  // Find the chords on these beats (in the ⋯ menu on a phone): the changes are saved first, then
+  // each bar gets its chord from the mock analyzer.
+  if (phone) await openMenu(page);
   page.once("dialog", (d) => d.accept());
-  await fixes.getByRole("button", { name: "Find the chords again on these beats" }).click();
-  await expect(page.getByText("You have unsaved changes.")).toBeHidden();
+  await page.getByRole("button", { name: "Find chords on these beats" }).click();
+  await expect(unsaved(page)).toHaveCount(0);
   const banner = page.getByTestId("found-on-your-beats");
   await expect(banner).toBeVisible({ timeout: 30_000 });
   await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 3: G");
@@ -446,7 +615,8 @@ test("the beat and bars can be fixed, and the chords found again on them", async
   await expect(beats).toHaveCount(found);
 
   // These are now the chords as found: the beats are as they were set, and nothing is left to find.
-  await expect(fixes.getByRole("button", { name: "Find the chords again on these beats" })).toHaveCount(0);
+  if (phone) await openMenu(page);
+  await expect(page.getByRole("button", { name: "Find chords on these beats" })).toHaveCount(0);
   await page.reload();
   await expect(beat(2)).toHaveAttribute("aria-label", "Bar 2, beat 1: G");
 });

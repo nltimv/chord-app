@@ -80,6 +80,14 @@
   text-underline-offset: 3px;
   text-decoration-thickness: 2px;
 }
+/* A beat that is longer or shorter than the ones around it (Beat mode). */
+@utility hatch {
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--color-glow-500) 38%, transparent) 0 3px,
+    transparent 3px 7px
+  );
+}
 @utility scroll-target {
   scroll-margin-top: 14rem;
   scroll-margin-bottom: 4rem;
