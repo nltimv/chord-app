@@ -13,7 +13,7 @@ import {
   chordIndexAt, gridBars, lastAtOrBefore, moveBarLines, nudgeChord, removeChange, splitAt, stepBeats,
   TIME_TOLERANCE,
 } from "../lib/sheet";
-import { displayLabel, type DisplayOptions } from "../lib/theory";
+import { displayLabel, formatTuning, offStandard, tuningCents, type DisplayOptions } from "../lib/theory";
 import type { Analysis, ChordSheet, ChordsView, SessionInfo, SongDetail } from "../lib/types";
 import { useScreenAwake } from "../lib/wakeLock";
 import { Link, setNavigationGuard } from "../router";
@@ -525,10 +525,13 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   );
   const panel = editor || keyEditor;
 
+  // The tuning belongs to the recording: the one found last.
+  const tuning = view?.detected?.tuning_hz ?? sheet?.tuning_hz ?? song.tuning_hz ?? null;
   const meta = [
     formatTime(song.duration_s),
     sheet?.tempo_bpm ?? song.tempo_bpm ? `${Math.round((sheet?.tempo_bpm ?? song.tempo_bpm)!)} BPM` : null,
     sheet?.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
+    tuning != null ? formatTuning(tuning) : null,
     song.kind === "video" ? "Video" : null,
   ].filter(Boolean);
 
@@ -560,6 +563,15 @@ export default function SongPage({ songId, config }: { songId: string; config: C
         <Banner>The video couldn't be kept in a format browsers can play, so only the sound was kept.</Banner>
       )}
 
+      {offStandard(tuning) && (
+        <div className="no-print" data-testid="tuning-note">
+          <Banner>
+            This recording is tuned {Math.abs(tuningCents(tuning))} cents {tuningCents(tuning) < 0 ? "flat" : "sharp"}:{" "}
+            {formatTuning(tuning)} instead of 440 Hz. To play along, set your tuner to {Math.round(tuning)} Hz.
+          </Banner>
+        </div>
+      )}
+
       <MediaView song={song} clock={clock} />
 
       <div ref={stickyRef} className="no-print sticky top-0 z-20 -mx-4 space-y-2 border-b border-stone-200 bg-stone-50/95 px-4 py-2 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95">
@@ -583,7 +595,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
       {sheet && (
         <>
           <div className="print-only">
-            <PrintHeader sheet={sheet} display={display} />
+            <PrintHeader sheet={sheet} display={display} tuning={tuning} />
           </div>
           <Controls sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
           <div className="no-print flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
@@ -865,11 +877,12 @@ function Title({ song, onRenamed }: { song: SongDetail; onRenamed: (t: string) =
   );
 }
 
-function PrintHeader({ sheet, display }: { sheet: ChordSheet; display: DisplayOptions }) {
+function PrintHeader({ sheet, display, tuning }: { sheet: ChordSheet; display: DisplayOptions; tuning: number | null }) {
   const parts = [
     sheet.key ? `Key: ${soundingKeys(sheet, display.transpose)}` : null,
     sheet.tempo_bpm ? `${Math.round(sheet.tempo_bpm)} BPM` : null,
     sheet.beats_per_bar ? `${sheet.beats_per_bar}/4` : null,
+    offStandard(tuning) ? `tuned to ${formatTuning(tuning)}` : null,
     display.capo ? `Capo ${display.capo} (chords shown as you play them)` : null,
     display.simple ? "simple chords" : null,
   ].filter(Boolean);

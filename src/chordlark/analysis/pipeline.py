@@ -9,7 +9,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .. import media
+from .. import media, theory
 from ..sheet import ChordSheet, Key, KeyRegion, MadeWith, compute_bars
 from . import bass, grid
 from .base import (
@@ -209,6 +209,7 @@ def _sheet(frames, duration: float, beats: list[float], downbeats: list[float],
         repeats=settings.repeats,
         made_with=MadeWith(chords=settings.describe(), beats=beat_name.replace("-", " ")),
         meter=meter,
+        tuning_hz=theory.a4_hz(frames.tuning) if settings.tuning else None,
     )
 
 
@@ -226,6 +227,7 @@ def build_sheet(
     bass_frames=None,
     repeats: bool = False,
     meter: tuple[int | None, list[int]] | None = None,
+    tuning_hz: float | None = None,
 ) -> ChordSheet:
     """The code-only part of the pipeline: beat-synchronous chords, bars, tempo and key.
 
@@ -233,7 +235,8 @@ def build_sheet(
     ``bass_frames`` (bass-register energy per chord frame) to find slash chords. With
     ``repeats``, the chord evidence of repeated sections is pooled (needs ``chroma_frames``).
     ``meter`` (beats per bar, bar line beat indices) is used as it is instead of being worked
-    out from ``downbeats``: bar lines someone set by hand.
+    out from ``downbeats``: bar lines someone set by hand. ``tuning_hz`` is what A was found to
+    be tuned to.
     """
     if meter is None:
         db_idx = grid.snap_to_beats(beats, downbeats)
@@ -264,6 +267,7 @@ def build_sheet(
     return ChordSheet(
         duration_s=duration,
         tempo_bpm=grid.estimate_tempo(beats),
+        tuning_hz=tuning_hz,
         beats_per_bar=bpb,
         bar_offset=0,
         key=main,

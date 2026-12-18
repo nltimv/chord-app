@@ -80,9 +80,14 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 - **Songs where the voice carries the harmony**, a cappella, heavy distortion, or dense
   orchestration.
 - **Meters other than 3 and 4**, such as 6/8 or 7/8, are shown as 3 or 4, or as plain beats.
-- **Tuning**: a recording tuned up to almost a quarter tone sharp or flat is corrected. A guitar
-  tuned down a half step sounds a semitone lower, and its chords are named as they sound (E♭, not
-  E). A recording whose tuning drifts is corrected by its average.
+- **Tuning**: a recording tuned up to almost a quarter tone (50 cents) sharp or flat is corrected,
+  and its page shows what A is tuned to (to the nearest hertz; on resampled test songs the
+  tuning is found to within 2 cents, about 0.5 Hz). From 10 cents off (A = 437 or 443 Hz), the
+  page says so and what to set your tuner to. Further than a quarter tone off, a recording is
+  closer to the next semitone: its chords are named a semitone up or down, and its tuning is
+  measured from there. A guitar tuned down a half step sounds a semitone lower, and its chords are named as they
+  sound (E♭, not E): use **Transpose** +1 to see the shapes played. A recording whose tuning
+  drifts is corrected by its average.
 - **Key changes** are found by key signature, so a change between a minor key and its relative
   major (A minor and C major) is not reported: both are spelled the same anyway. A section that
   leans on the IV or ♭VII chord is not reported as a change either, which means a real change by

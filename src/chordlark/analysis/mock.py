@@ -1,4 +1,7 @@
-"""A deterministic fake analyzer for tests and UI work (ANALYZER=mock). No models, no torch."""
+"""A deterministic fake analyzer for tests and UI work (ANALYZER=mock). No models, no torch.
+
+Only the tuning is found for real (it takes plain numpy), so the app can be tested with songs
+that are not tuned to A = 440 Hz."""
 
 from __future__ import annotations
 
@@ -18,6 +21,7 @@ from .base import (
     Quality,
     Stage,
 )
+from .recognize import SAMPLE_RATE, estimate_tuning
 
 TEMPO = 120.0
 FIRST_BEAT = 0.5
@@ -54,17 +58,18 @@ class MockAnalyzer:
         if audio_path.name == "crash-me.m4a":  # used by the job tests
             os._exit(3)
         duration = media.probe(audio_path).duration_s
+        tuning = theory.a4_hz(estimate_tuning(media.decode(audio_path, SAMPLE_RATE), SAMPLE_RATE))
         stages = (Stage.READING, Stage.BEATS, Stage.CHORDS, Stage.FINISHING)
         for stage in stages if beats is None else [s for s in stages if s != Stage.BEATS]:
             if should_cancel():
                 raise Cancelled()
             on_progress(stage, STAGE_START[stage])
             time.sleep(self.delay_s)
-        return mock_sheet(duration, quality, beats)
+        return mock_sheet(duration, quality, beats, tuning)
 
 
 def mock_sheet(duration: float, quality: Quality = Quality.STANDARD,
-               given: GivenBeats | None = None) -> ChordSheet:
+               given: GivenBeats | None = None, tuning_hz: float = 440.0) -> ChordSheet:
     """C–G–Am–F, one chord per 4/4 bar at 120 BPM, starting with a half-second pickup (and a
     step up to D♭ at bar 17 in songs of a minute or more). With ``given`` beats, one chord per
     bar of those (every four beats without bar lines)."""
@@ -114,6 +119,7 @@ def mock_sheet(duration: float, quality: Quality = Quality.STANDARD,
     return ChordSheet(
         duration_s=duration,
         tempo_bpm=tempo,
+        tuning_hz=tuning_hz,
         beats_per_bar=bpb,
         key=Key(tonic="C", mode="major", confidence=0.8),
         keys=keys,

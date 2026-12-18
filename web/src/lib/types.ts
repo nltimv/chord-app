@@ -35,6 +35,7 @@ export interface ChordSheet {
   version: 1;
   duration_s: number;
   tempo_bpm: number | null;
+  tuning_hz?: number | null; // what A is tuned to in the recording (missing in sheets before 0.4)
   beats_per_bar: number | null;
   bar_offset: number;
   key: Key | null; // the main key (where the key changes: the one most of the song is in)
@@ -80,6 +81,7 @@ export interface Song {
   created_at: string;
   key: Key | null;
   tempo_bpm: number | null;
+  tuning_hz: number | null;
   has_chords: boolean;
   analysis: AnalysisSummary | null;
   media_type: string;

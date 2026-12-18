@@ -23,6 +23,10 @@ one), save.
 - **Keys**: the grid and the timeline show the key at the start and at every key change, and
   chords are named in the key they are in (B♭, not A♯, after a step up from A). Click a key to
   change it, move the key change or remove it.
+- **Tuning**: what A is tuned to in the recording (standard is A = 440 Hz). A recording tuned
+  10 cents or more away, such as A = 432 Hz or an old tape running a little fast, says so, with
+  what to set your tuner to; its chords are named as the nearest ones. Songs whose chords were
+  found before 0.4 show it after "Find chords again".
 - **Transpose**, **capo** (with a suggestion for open shapes, such as "Capo 2: play G, C, D, Em"),
   and **simple chords** (on by default: G7 shows as G, Am7 as Am, D/F♯ as D).
 - **Slash chords**: where the bass clearly plays another note than the root, the chord is written

@@ -39,6 +39,10 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
     except (AnalysisError, media.MediaError) as e:
         print(str(e), file=sys.stderr)
         return 1
+    if theory.off_standard(sheet.tuning_hz) and not args.quiet:
+        cents = theory.tuning_cents(sheet.tuning_hz)
+        print(f"Tuned to {theory.format_tuning(sheet.tuning_hz)} ({abs(cents)} cents "
+              f"{'sharp' if cents > 0 else 'flat'})", file=sys.stderr)
     capo = args.capo
     if capo == "auto":
         sug = theory.suggest_capo(

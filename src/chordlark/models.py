@@ -44,13 +44,22 @@ def _latest_done_sheet(db: Database, song_id: str) -> tuple[str, str] | None:
     return (row["id"], row["sheet"]) if row else None
 
 
+def _detected_tuning(db: Database, song_id: str) -> float | None:
+    row = db.one(
+        "SELECT json_extract(sheet, '$.tuning_hz') AS hz FROM analyses "
+        "WHERE song_id = ? AND state = 'done' ORDER BY created_at DESC, rowid DESC LIMIT 1",
+        (song_id,),
+    )
+    return row["hz"] if row else None
+
+
 def song_summary(db: Database, row: sqlite3.Row) -> dict[str, Any]:
     latest = db.one(
         "SELECT id, state, quality, stage, progress FROM analyses WHERE song_id = ? "
         "ORDER BY created_at DESC, rowid DESC LIMIT 1",
         (row["id"],),
     )
-    key = tempo = None
+    key = tempo = tuning = None
     edit = db.one("SELECT sheet FROM edits WHERE song_id = ? AND sheet IS NOT NULL", (row["id"],))
     sheet_json = edit["sheet"] if edit else None
     if sheet_json is None:
@@ -60,6 +69,9 @@ def song_summary(db: Database, row: sqlite3.Row) -> dict[str, Any]:
         data = json.loads(sheet_json)
         key = data.get("key")
         tempo = data.get("tempo_bpm")
+        tuning = data.get("tuning_hz")
+        if tuning is None and edit:  # an edit from before the tuning was kept
+            tuning = _detected_tuning(db, row["id"])
     has_chords = sheet_json is not None
     return {
         "id": row["id"],
@@ -72,6 +84,7 @@ def song_summary(db: Database, row: sqlite3.Row) -> dict[str, Any]:
         "created_at": row["created_at"],
         "key": key,
         "tempo_bpm": tempo,
+        "tuning_hz": tuning,
         "has_chords": has_chords,
         "analysis": (
             {
@@ -310,9 +323,14 @@ def get_chords(db: Database, song_id: str, *, owner: str | None) -> ChordsView:
     get_song_row(db, song_id, owner=owner)
     done = _latest_done_sheet(db, song_id)
     edit = db.one("SELECT * FROM edits WHERE song_id = ?", (song_id,))
+    detected = parse_sheet(done[1]) if done else None
+    edited = parse_sheet(edit["sheet"]) if edit and edit["sheet"] else None
+    if edited and detected and detected.tuning_hz is not None:
+        # The tuning belongs to the recording: an edit has the one found last.
+        edited = edited.model_copy(update={"tuning_hz": detected.tuning_hz})
     return ChordsView(
-        detected=parse_sheet(done[1]) if done else None,
-        edited=parse_sheet(edit["sheet"]) if edit and edit["sheet"] else None,
+        detected=detected,
+        edited=edited,
         version=edit["version"] if edit else 0,
         analysis_id=done[0] if done else None,
         edited_analysis_id=edit["analysis_id"] if edit and edit["sheet"] else None,

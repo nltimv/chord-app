@@ -3,6 +3,7 @@ import { api, ApiError, uploadSong } from "../lib/api";
 import { soundingKey } from "../lib/display";
 import { formatDate, formatSize, formatTime } from "../lib/format";
 import { forgetPrefs } from "../lib/prefs";
+import { formatTuning, offStandard } from "../lib/theory";
 import type { ImportJob, SessionInfo, Song } from "../lib/types";
 import { Link, navigate } from "../router";
 import { Banner, ProgressBar, Spinner } from "./ui";
@@ -260,6 +261,7 @@ function SongRow({ song, onChange, onDelete }: { song: Song; onChange: (s: Song)
           <span>{formatTime(song.duration_s)}</span>
           {key && <span>Key {key}</span>}
           {song.tempo_bpm && <span>{Math.round(song.tempo_bpm)} BPM</span>}
+          {offStandard(song.tuning_hz) && <span title="Not tuned to A = 440 Hz">{formatTuning(song.tuning_hz)}</span>}
           {song.kind === "video" && <span>Video</span>}
           <span>{formatDate(song.created_at)}</span>
           {stateChip(song)}

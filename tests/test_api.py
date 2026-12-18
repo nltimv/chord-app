@@ -193,6 +193,32 @@ def test_export(client, media_files):
     assert client.get(f"/api/songs/{song['id']}/export?transpose=9").status_code == 422
 
 
+def test_tuning_is_found_and_shown(client, media_files):
+    # A recording tuned to A = 440 Hz: the tuning is kept, and exports don't mention it.
+    song = analysed_song(client, media_files)
+    assert client.get(f"/api/songs/{song['id']}").json()["tuning_hz"] == 440.0
+    assert "tuned" not in client.get(f"/api/songs/{song['id']}/export?format=txt").text.lower()
+
+    # One tuned to A = 432 Hz.
+    song = upload(client, media_files["flat"]).json()
+    assert wait_done(client, song["analyses"][0]["id"])["state"] == "done"
+    url = f"/api/songs/{song['id']}"
+    assert client.get(url).json()["tuning_hz"] == 432.0
+    assert [s["tuning_hz"] for s in client.get("/api/songs").json()["songs"]][0] == 432.0
+    view = client.get(f"{url}/chords").json()
+    assert view["detected"]["tuning_hz"] == 432.0
+    assert "· tuned to A = 432 Hz" in client.get(f"{url}/export?format=txt").text
+    assert "{comment: Tuned to A = 432 Hz}" in client.get(f"{url}/export?format=chordpro").text
+
+    # An edit saved without it (as before 0.4) still has the recording's tuning.
+    edited = dict(view["detected"])
+    del edited["tuning_hz"]
+    assert client.put(f"{url}/chords", json=edited, headers={"If-Match": "0"}).status_code == 200
+    assert client.get(f"{url}/chords").json()["edited"]["tuning_hz"] == 432.0
+    assert client.get(url).json()["tuning_hz"] == 432.0
+    assert "tuned to A = 432 Hz" in client.get(f"{url}/export?format=txt").text
+
+
 def test_export_before_analysis(client, media_files):
     song = upload(client, media_files["wav"]).json()
     assert client.get(f"/api/songs/{song['id']}/export").status_code == 409

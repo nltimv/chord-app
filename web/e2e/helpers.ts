@@ -1,5 +1,6 @@
-/** A 16-bit mono WAV of a few seconds of quiet tones (the mock analyzer only needs its length). */
-export function wav(seconds: number, rate = 16000): Buffer {
+/** A 16-bit mono WAV of a few seconds of quiet tones (the mock analyzer only needs its length, and
+ * finds its tuning: `a4` is what A is tuned to). */
+export function wav(seconds: number, rate = 16000, a4 = 440): Buffer {
   const n = Math.floor(seconds * rate);
   const buf = Buffer.alloc(44 + n * 2);
   buf.write("RIFF", 0);
@@ -15,7 +16,7 @@ export function wav(seconds: number, rate = 16000): Buffer {
   buf.write("data", 36);
   buf.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) {
-    const f = [261.6, 392, 220, 349.2][Math.floor(i / rate / 2) % 4];
+    const f = ([261.6, 392, 220, 349.2][Math.floor(i / rate / 2) % 4] * a4) / 440;
     buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * f * i) / rate) * 6000), 44 + i * 2);
   }
   return buf;
