@@ -11,11 +11,13 @@ import type { Selection } from "./ChordEditor";
 const ZOOMS = [24, 48, 96];
 
 export default function Timeline({
-  sheet, namer, keys, selectedKey, onPickKey, clock, lowConfidence, selection, onPick, following, onUserScroll,
+  sheet, namer, keys, selectedKey, onPickKey, clock, lowConfidence, selection, range, onPick, following, onUserScroll,
 }: {
   sheet: ChordSheet; namer: Namer; keys: KeyMark[]; selectedKey: number | null;
-  onPickKey: ((index: number) => void) | null; clock: Clock; lowConfidence: number; selection: Selection | null;
-  onPick: (t: number) => void; following: boolean; onUserScroll: () => void;
+  onPickKey: ((index: number) => void) | null; clock: Clock; lowConfidence: number;
+  selection: Selection | null; // one beat chosen in Chords mode
+  range: { start: number; end: number } | null; // a stretch chosen in Chords mode
+  onPick: (t: number, extend: boolean) => void; following: boolean; onUserScroll: () => void;
 }) {
   const [zoom, setZoom] = useState(1);
   const pps = ZOOMS[zoom];
@@ -55,14 +57,14 @@ export default function Timeline({
     return clock.subscribe(update);
   }, [clock, pps]);
 
-  const pick = (clientX: number) => {
+  const pick = (clientX: number, extend: boolean) => {
     const s = scroller.current;
     if (!s) return;
     const r = s.getBoundingClientRect();
     const t = (clientX - r.left + s.scrollLeft) / pps;
     // Snap to the beat at or before the click, so edits start on a beat.
     const i = lastAtOrBefore(sheet.beats, t + 0.05);
-    onPick(i >= 0 && t - sheet.beats[i] < 2 ? sheet.beats[i] : Math.max(0, t));
+    onPick(i >= 0 && t - sheet.beats[i] < 2 ? sheet.beats[i] : Math.max(0, t), extend);
   };
 
   return (
@@ -93,7 +95,7 @@ export default function Timeline({
             // The block's padding and borders take 14 px; very short blocks just show what fits.
             const fit = fitChord(name, blockWidth - 14, 18, 10, measureChord);
             return (
-              <button key={i} onClick={(e) => pick(e.clientX)}
+              <button key={i} onClick={(e) => pick(e.clientX, e.shiftKey)}
                 className={`absolute top-5 h-16 overflow-hidden rounded-md border px-1.5 text-left transition-colors ${selection?.chord === i
                   ? "border-glow-400 bg-glow-200/60 dark:bg-amber-900/50"
                   : isN ? "border-transparent bg-stone-100/60 text-stone-400 dark:bg-stone-800/40"
@@ -107,7 +109,11 @@ export default function Timeline({
               </button>
             );
           })}
-          {selection && (
+          {range && (
+            <div className="pointer-events-none absolute top-4 h-[4.5rem] rounded bg-glow-400/35 ring-1 ring-glow-500" data-testid="timeline-range"
+              style={{ left: range.start * pps, width: Math.max(2, (range.end - range.start) * pps) }} aria-hidden="true" />
+          )}
+          {selection && !range && (
             // The chosen point: an edit changes the chord from here on.
             <div className="pointer-events-none absolute top-4 h-[4.5rem] w-0.5 bg-stone-800 dark:bg-stone-100" data-testid="timeline-selection"
               style={{ left: selection.t * pps }} aria-hidden="true" />
