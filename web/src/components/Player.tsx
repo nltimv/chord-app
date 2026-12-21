@@ -1,16 +1,20 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { mediaUrl } from "../lib/api";
+import { mixer } from "../lib/audio";
 import { useClock, type Clock } from "../lib/clock";
 import type { Namer } from "../lib/display";
 import { formatTime } from "../lib/format";
 import { chordIndexAt, lastAtOrBefore, type Bar } from "../lib/sheet";
 import type { ChordSheet, SongDetail } from "../lib/types";
 
-/** The <audio> or <video> element. The clock attaches to it. */
+/** The <audio> or <video> element. The clock and the sound mixer attach to it. */
 export function MediaView({ song, clock }: { song: SongDetail; clock: Clock }) {
   const [error, setError] = useState(false);
   const src = mediaUrl(song.id);
-  const ref = useCallback((el: HTMLMediaElement | null) => clock.attach(el), [clock]);
+  const ref = useCallback((el: HTMLMediaElement | null) => {
+    clock.attach(el);
+    mixer.attach(el);
+  }, [clock]);
   return (
     <div className="no-print">
       {song.kind === "video" ? (
@@ -39,7 +43,8 @@ function PlayIcon({ playing }: { playing: boolean }) {
 
 const RATES = [0.5, 0.75, 0.9, 1];
 
-export function Transport({ clock, duration }: { clock: Clock; duration: number }) {
+/** `extra`: more controls at the end of the row (the Sound menu). */
+export function Transport({ clock, duration, extra }: { clock: Clock; duration: number; extra?: ReactNode }) {
   const playing = useClock(clock, (c) => c.playing);
   const quarter = useClock(clock, (c) => Math.round(c.time * 4) / 4);
   const rate = useClock(clock, (c) => c.rate);
@@ -58,6 +63,7 @@ export function Transport({ clock, duration }: { clock: Clock; duration: number 
         value={rate} onChange={(e) => clock.setRate(Number(e.target.value))} aria-label="Playback speed">
         {RATES.map((r) => <option key={r} value={r}>{r === 1 ? "1×" : `${r}×`}</option>)}
       </select>
+      {extra}
     </div>
   );
 }

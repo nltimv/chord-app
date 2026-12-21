@@ -26,7 +26,11 @@ version is ever tagged again. With build 42:
 | Image `ghcr.io/nltimv/chordlark` (amd64 and arm64) | `1.2.3_42`, `1.2.3`, `1.2`, `1`, `latest` |
 | Chart `oci://ghcr.io/nltimv/charts/chordlark` | version and appVersion `1.2.3+42` (registry tag `1.2.3_42`) |
 | `chordlark --version` in the image | `chordlark 1.2.3+42` |
+| At the bottom of the app (signed in) | `Chordlark 1.2.3 · build 42` |
 
+- The image gets the version as `CHORDLARK_VERSION` when it is built. Images built any other way
+  (`docker build` by hand, or running from a checkout) say `dev`: "development version" in the
+  app.
 - `1.2.3+42` is SemVer with the build number as build metadata. Registry tags can't hold a `+`, so
   tags use `_` instead (Helm does the same when it pushes a chart). The chart deploys the image of
   its own build: chart `1.2.3+42` uses image `1.2.3_42`.

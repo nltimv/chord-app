@@ -64,6 +64,7 @@ async def upload_song(request: Request, settings=Depends(get_settings), db=Depen
         jobs.enqueue(song_id, "standard", owner=user.owner)
     except Exception:  # the upload itself worked; the chords can be found by hand
         log.exception("Could not queue an analysis for uploaded song %s", song_id)
+    request.app.state.loudness.notify()  # and how loud it is
     return song_detail(db, song_id, user.owner)
 
 

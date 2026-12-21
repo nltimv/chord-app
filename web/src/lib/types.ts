@@ -82,6 +82,10 @@ export interface Song {
   key: Key | null;
   tempo_bpm: number | null;
   tuning_hz: number | null;
+  /** How loud the song is (integrated loudness, LUFS) and its loudest moment (dBFS), for auto
+   * volume: null until measured (shortly after it's added). */
+  loudness_lufs?: number | null;
+  peak_db?: number | null;
   has_chords: boolean;
   analysis: AnalysisSummary | null;
   media_type: string;
@@ -116,6 +120,7 @@ export interface SessionInfo {
     youtube_import: boolean;
     low_confidence: number;
     analyzer: string;
+    version?: string; // the deployed version (e.g. 0.6.0+57), or "dev"
   } | null;
 }
 

@@ -97,6 +97,70 @@
   display: none;
 }
 
+/* The main column, in front of the backdrop: edge to edge on phones, a raised sheet on wider
+   screens. */
+.page-surface {
+  background: var(--color-stone-50);
+}
+@media (min-width: 40rem) {
+  .page-surface {
+    margin-top: 1.25rem;
+    border: 1px solid rgb(231 229 228 / 0.9);
+    border-radius: 1.25rem;
+    box-shadow: 0 1px 2px rgb(28 25 23 / 0.04), 0 12px 40px -12px rgb(28 25 23 / 0.12);
+  }
+}
+@media (prefers-color-scheme: dark) {
+  .page-surface {
+    background: var(--color-stone-950);
+  }
+  @media (min-width: 40rem) {
+    .page-surface {
+      border-color: rgb(41 37 36 / 0.9);
+      box-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 16px 48px -16px rgb(0 0 0 / 0.6);
+    }
+  }
+}
+
+/* Behind the page (components/Backdrop.tsx): soft light and staves of music, light and dark. */
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -10;
+  pointer-events: none;
+  overflow: hidden;
+  color: var(--color-lark-800);
+  background:
+    radial-gradient(60rem 40rem at 0% 0%, rgb(153 246 228 / 0.55), transparent 70%),
+    radial-gradient(50rem 36rem at 100% 100%, rgb(253 230 138 / 0.5), transparent 70%),
+    radial-gradient(40rem 30rem at 100% 0%, rgb(204 251 241 / 0.5), transparent 70%),
+    var(--color-stone-100);
+}
+.backdrop-staff {
+  opacity: 0.13;
+}
+.backdrop-staff-2 {
+  color: var(--color-glow-500);
+  opacity: 0.2;
+}
+@media (prefers-color-scheme: dark) {
+  .backdrop {
+    color: var(--color-lark-300);
+    background:
+      radial-gradient(60rem 40rem at 0% 0%, rgb(19 78 74 / 0.6), transparent 70%),
+      radial-gradient(50rem 36rem at 100% 100%, rgb(120 53 15 / 0.35), transparent 70%),
+      radial-gradient(40rem 30rem at 100% 0%, rgb(4 47 46 / 0.7), transparent 70%),
+      #070605;
+  }
+  .backdrop-staff {
+    opacity: 0.09;
+  }
+  .backdrop-staff-2 {
+    color: var(--color-glow-400);
+    opacity: 0.08;
+  }
+}
+
 @media print {
   @page {
     margin: 14mm;
@@ -107,6 +171,13 @@
   }
   .no-print {
     display: none !important;
+  }
+  .page-surface {
+    margin-top: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: white !important;
   }
   .print-only {
     display: block !important;

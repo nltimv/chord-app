@@ -8,6 +8,7 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel, Field
 
+from ... import __version__
 from ...auth import CSRF_COOKIE, CSRF_HEADER
 from ...oidc import SignInError
 from ...sheet import LOW_CONFIDENCE
@@ -41,6 +42,8 @@ def get_session(request: Request, response: Response):
             "youtube_import": request.app.state.importer.enabled,
             "low_confidence": LOW_CONFIDENCE,
             "analyzer": settings.analyzer,
+            # Which release this is (such as 1.2.3+42), or "dev". Only for people signed in.
+            "version": __version__,
         }
         if authed
         else None,

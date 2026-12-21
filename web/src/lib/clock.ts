@@ -109,7 +109,11 @@ export class Clock {
     this.emit();
   }
 
+  /** Called first when the page plays the song (inside the click or key press that does). */
+  beforePlay: (() => void) | null = null;
+
   play() {
+    this.beforePlay?.();
     this.el?.play().catch(() => undefined);
   }
 

@@ -124,6 +124,12 @@ MIGRATIONS: list[str] = [
     """
     ALTER TABLE analyses ADD COLUMN beats TEXT;
     """,
+    # 7: how loud each song is (EBU R 128), so the player can play songs at about the same
+    # volume. NULL until measured (songs from before this are measured in the background).
+    """
+    ALTER TABLE songs ADD COLUMN loudness_lufs REAL;
+    ALTER TABLE songs ADD COLUMN peak_db REAL;
+    """,
 ]
 
 
