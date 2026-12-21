@@ -16,6 +16,7 @@ from ..auth import Auth, check_bind
 from ..config import ConfigError, Settings
 from ..db import Database
 from ..jobs import JobManager, JobSettings
+from ..loudness import LoudnessWorker
 from ..models import Conflict, NotFound
 from ..youtube import Importer
 from .routes import analyses, chords, imports, session, songs
@@ -91,10 +92,15 @@ def create_app(settings: Settings, host: str | None = None, start_jobs: bool = T
             songs_per_worker=settings.songs_per_worker,
         ),
     )
-    # A song is analysed as soon as it is in the library: no need to ask.
-    importer = Importer(
-        settings, db, on_song=lambda song_id, owner: jobs.enqueue(song_id, "standard", owner=owner)
-    )
+    # How loud each song is, for playing songs at about the same volume (in the background).
+    loudness = LoudnessWorker(db, settings.media_dir, timeout=settings.ffmpeg_timeout_s)
+
+    def added(song_id: str, owner: str | None) -> None:
+        # A song is analysed as soon as it is in the library: no need to ask.
+        jobs.enqueue(song_id, "standard", owner=owner)
+        loudness.notify()
+
+    importer = Importer(settings, db, on_song=added)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -105,8 +111,10 @@ def create_app(settings: Settings, host: str | None = None, start_jobs: bool = T
         importer.recover()
         if start_jobs:
             jobs.start()
+            loudness.start()
         yield
         jobs.stop()
+        loudness.stop()
         importer.shutdown()
 
     app = FastAPI(title="Chordlark", lifespan=lifespan, docs_url=None, redoc_url=None,
@@ -115,6 +123,7 @@ def create_app(settings: Settings, host: str | None = None, start_jobs: bool = T
     app.state.db = db
     app.state.auth = auth
     app.state.jobs = jobs
+    app.state.loudness = loudness
     app.state.importer = importer
 
     @app.middleware("http")

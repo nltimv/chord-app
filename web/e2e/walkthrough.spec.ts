@@ -42,7 +42,8 @@ async function save(page: Page) {
 async function songWithKeyChange(page: Page, title: string) {
   // The mock analyzer steps up from C to D♭ at bar 17 in songs of a minute or more.
   await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(70) });
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  // A song this long takes a few seconds to prepare (more on a busy machine).
+  await expect(page.getByRole("heading", { name: title })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
 }
 
@@ -197,6 +198,75 @@ test("the screen stays on while a song plays", async ({ page }, info) => {
   await expect.poll(held).toBe(0);
 });
 
+test("the Sound menu: the song's volume, and the chords and a metronome played along", async ({ page }, info) => {
+  // Counts the sounds started on the Web Audio clock: the metronome's clicks are triangle waves,
+  // the chords' notes a wave of their own ("custom").
+  await page.addInitScript(() => {
+    const started: Record<string, number> = {};
+    Object.assign(window, { started });
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (this: OscillatorNode, ...a: [number?]) {
+      started[this.type] = (started[this.type] ?? 0) + 1;
+      return start.apply(this, a);
+    };
+  });
+  const started = () => page.evaluate(() => ({ ...(window as unknown as { started: Record<string, number> }).started }));
+  const title = `Sound ${info.project.name}`;
+  await login(page);
+  await expect(page.getByTestId("app-version")).toHaveText(/^Chordlark /);
+  await page.getByTestId("file-input").setInputFiles({ name: `${title}.wav`, mimeType: "audio/wav", buffer: wav(24) });
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(page.getByTestId("bar-grid")).toBeVisible({ timeout: 30_000 });
+  const menu = page.getByTestId("sound-menu");
+  const open = async () => {
+    if (!(await menu.isVisible())) await page.getByRole("button", { name: "Sound", exact: true }).click();
+    await expect(menu).toBeVisible();
+  };
+
+  // The song's loudness is measured soon after it's added: auto volume then says what it does.
+  await expect(async () => {
+    await page.reload();
+    await open();
+    await expect(page.getByTestId("auto-volume-note")).toContainText("This one: turned up", { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+
+  // The song plays at full volume; the chords and the metronome are off.
+  const song = page.getByRole("slider", { name: "Song volume" });
+  const chords = page.getByRole("slider", { name: "Chords volume" });
+  const metronome = page.getByRole("slider", { name: "Metronome volume" });
+  await expect(song).toHaveValue("100");
+  await expect(chords).toHaveValue("0");
+  await expect(page.getByTestId("level-chords")).toContainText("Off");
+  await song.fill("40");
+  await expect(page.getByTestId("level-song")).toContainText("40%");
+  await page.getByRole("button", { name: "Mute the song" }).click();
+  await expect(song).toHaveValue("0");
+  await page.getByRole("button", { name: "Unmute the song" }).click();
+  await expect(song).toHaveValue("40"); // back where it was
+  await page.getByRole("button", { name: "Turn the chords on" }).click();
+  await expect(chords).toHaveValue("70");
+  await metronome.fill("50");
+
+  // While the song plays, the chords and the clicks are played along.
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await page.getByTestId("play").click();
+  await expect.poll(async () => (await started()).triangle ?? 0, { timeout: 10_000 }).toBeGreaterThan(2);
+  await expect.poll(async () => (await started()).custom ?? 0).toBeGreaterThan(3);
+  await page.getByTestId("play").click();
+
+  // Remembered in this browser.
+  await page.reload();
+  await expect(page.getByTestId("bar-grid")).toBeVisible();
+  await open();
+  await expect(song).toHaveValue("40");
+  await expect(chords).toHaveValue("70");
+  await expect(metronome).toHaveValue("50");
+  await page.getByRole("button", { name: "Turn the metronome off" }).click();
+  await expect(metronome).toHaveValue("0");
+  await page.getByRole("button", { name: "Turn the chords off" }).click();
+});
+
 test("chords change from the chosen beat, move by a beat, and can be typed", async ({ page }, info) => {
   const title = `Keyboard ${info.project.name}`;
   await login(page);
@@ -333,6 +403,18 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await editor.getByRole("button", { name: "Move the key change 1 bar earlier" }).click();
   await expect(beat(64)).toHaveAttribute("aria-label", /: D♭$/);
 
+  // D♭ major can be written as C♯ major: the key and its chords with sharps, and back.
+  const written = editor.getByRole("radiogroup", { name: "Written as" });
+  await expect(written.getByRole("radio", { name: "D♭ major" })).toHaveAttribute("aria-checked", "true");
+  await written.getByRole("radio", { name: "C♯ major" }).click();
+  await expect(editor).toContainText("C♯ major");
+  await expect(marks).toHaveText(["Key C", "Key C♯"]);
+  await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
+  await expect(beat(68)).toHaveAttribute("aria-label", /: G♯$/);
+  await written.getByRole("radio", { name: "D♭ major" }).click();
+  await expect(marks).toHaveText(["Key C", "Key D♭"]);
+  await expect(beat(68)).toHaveAttribute("aria-label", /: A♭$/);
+
   // It's really E minor: chords from bar 17 are spelled in E minor.
   await editor.getByRole("group", { name: "Key note" }).getByRole("button", { name: "E", exact: true }).click();
   await editor.getByRole("radio", { name: "Minor" }).click();
@@ -340,6 +422,7 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await expect(editor).toContainText("E minor");
   await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
   await expect(beat(76)).toHaveAttribute("aria-label", /: F♯$/);
+  await expect(editor.getByRole("radiogroup", { name: "Written as" })).toHaveCount(0); // one name only
   await closeEditor(page, phone, "key-editor");
 
   // The first key starts the song: it can be changed, not moved or removed.
@@ -550,6 +633,19 @@ test("Beat mode fixes the beat on a stretch, and the chords are found again on i
   await expect(uneven).toHaveCount(0);
   await expect(beats).toHaveCount(found);
 
+  // Or at a set tempo, from its first beat: bar 3 at 60 BPM has two beats, a second apart (under
+  // More on a phone).
+  await more();
+  await panel.getByRole("radio", { name: "Tempo", exact: true }).click();
+  await panel.getByTestId("even-bpm").fill("60");
+  await expect(panel.getByTestId("even-result")).toHaveText("2 beats at 60 BPM, from the first selected beat");
+  await panel.getByRole("button", { name: "Even out", exact: true }).click();
+  await expect(beats).toHaveCount(found - 2);
+  await panel.getByRole("radio", { name: "Beats", exact: true }).click();
+  await closeMore();
+  await undo.click();
+  await expect(beats).toHaveCount(found);
+
   // A beat found where there is none is removed: its bar gets three beats; one added back.
   await beat(5).click();
   await more();
@@ -590,13 +686,14 @@ test("Beat mode fixes the beat on a stretch, and the chords are found again on i
   await expect(beat(4)).toHaveAttribute("aria-label", "Bar 2, beat 3: G");
   await closeMore();
 
-  // A click on every beat, to hear whether they're right (in the ⋯ menu on a phone).
+  // The metronome, to hear whether they're right (in the ⋯ menu on a phone): the same one as in
+  // the Sound menu.
   if (phone) await openMenu(page);
-  const click = page.getByRole("switch", { name: "Click on the beat" });
-  await click.click();
-  await expect(click).toHaveAttribute("aria-checked", "true");
-  await click.click();
-  await expect(click).toHaveAttribute("aria-checked", "false");
+  const metronome = page.getByRole("switch", { name: "Metronome" });
+  await metronome.click();
+  await expect(metronome).toHaveAttribute("aria-checked", "true");
+  await metronome.click();
+  await expect(metronome).toHaveAttribute("aria-checked", "false");
 
   // Find the chords on these beats (in the ⋯ menu on a phone): the changes are saved first, then
   // each bar gets its chord from the mock analyzer.

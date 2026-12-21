@@ -9,6 +9,7 @@ Labels use Harte syntax as mir_eval does: ``G:maj``, ``E:min7``, ``D:maj/3``, ``
 
 from __future__ import annotations
 
+import functools
 import math
 import re
 from dataclasses import dataclass
@@ -34,6 +35,7 @@ FLAT_MAJOR_TONICS = frozenset({5, 10, 3, 8, 1, 6})  # F Bb Eb Ab Db Gb
 FLAT_MINOR_TONICS = frozenset({2, 7, 0, 5, 10, 3})  # D G C F Bb Eb
 
 NOTE_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+LETTERS = "CDEFGAB"
 
 # Bass intervals allowed after the slash, relative to the root, in semitones.
 DEGREE_SEMITONES = {
@@ -153,16 +155,74 @@ def normalize_label(label: str) -> str:
     return to_label(parse(label))
 
 
-def note_names(key_tonic: int | None, key_mode: Mode | None) -> tuple[str, ...]:
-    """Which spelling of the 12 pitch classes to use in a key."""
+# How a key with two names is written: "#" (C♯ major), "b" (C♭ major), or None for its usual name.
+Spelling = Literal["#", "b"] | None
+
+# Each key's usual name, and the other name of the keys that have two (both up to 7 sharps or
+# flats): C♯/D♭, F♯/G♭ and B/C♭ major; D♯/E♭, G♯/A♭ and A♯/B♭ minor.
+USUAL_TONICS: dict[str, tuple[str, ...]] = {
+    "major": ("C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"),
+    "minor": ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"),
+}
+OTHER_TONICS: dict[str, dict[int, str]] = {
+    "major": {1: "C#", 6: "F#", 11: "Cb"},
+    "minor": {3: "D#", 8: "Ab", 10: "A#"},
+}
+SCALE_STEPS = {"major": (0, 2, 4, 5, 7, 9, 11), "minor": (0, 2, 3, 5, 7, 8, 10)}
+
+
+def other_tonic(tonic: int, mode: Mode) -> str | None:
+    """The other name of a key that has two (C♯ for D♭ major, C♭ for B major), or None."""
+    return OTHER_TONICS[mode].get(tonic % 12)
+
+
+def tonic_name(tonic: int, mode: Mode, spelling: Spelling = None) -> str:
+    """A key's tonic as written: its usual name, or its other name if it has one and
+    ``spelling`` asks for it."""
+    other = OTHER_TONICS[mode].get(tonic % 12)
+    if other and spelling and other.endswith(spelling):
+        return other
+    return USUAL_TONICS[mode][tonic % 12]
+
+
+def key_spelling(tonic: str, mode: Mode) -> Spelling:
+    """How a key is written, from its tonic as stored: under its other name (C♯ major, C♭ major),
+    with that name's sharps or flats (also when transposed); under any other name, as usual."""
+    try:
+        pc = parse_note(tonic)
+    except ChordLabelError:
+        return None
+    name = tonic.replace("♯", "#").replace("♭", "b")
+    if OTHER_TONICS[mode].get(pc) != name:
+        return None
+    return "#" if name.endswith("#") else "b"
+
+
+@functools.cache
+def note_names(key_tonic: int | None, key_mode: Mode | None,
+               spelling: Spelling = None) -> tuple[str, ...]:
+    """The names of the 12 pitch classes in a key: its scale as written in it (C♯ major has E♯
+    and B♯, C♭ major F♭ and C♭), the other notes with the key's sharps or flats."""
     if key_tonic is None or key_mode is None:
         return NEUTRAL_NAMES
+    name = tonic_name(key_tonic, key_mode, spelling)
     if key_mode == "major" and key_tonic == 0:
-        return NEUTRAL_NAMES
-    if key_mode == "minor" and key_tonic == 9:
-        return NEUTRAL_MINOR_NAMES
-    flats = FLAT_MAJOR_TONICS if key_mode == "major" else FLAT_MINOR_TONICS
-    return FLAT_NAMES if key_tonic in flats else SHARP_NAMES
+        base = NEUTRAL_NAMES
+    elif key_mode == "minor" and key_tonic == 9:
+        base = NEUTRAL_MINOR_NAMES
+    else:
+        flats = FLAT_MAJOR_TONICS if key_mode == "major" else FLAT_MINOR_TONICS
+        flat = "b" in name or (len(name) == 1 and key_tonic in flats)
+        base = FLAT_NAMES if flat else SHARP_NAMES
+    names = list(base)
+    first = LETTERS.index(name[0])
+    for i, step in enumerate(SCALE_STEPS[key_mode]):
+        pc = (key_tonic + step) % 12
+        letter = LETTERS[(first + i) % 7]
+        diff = (pc - NOTE_PC[letter]) % 12
+        if diff in (0, 1, 11):
+            names[pc] = letter + {0: "", 1: "#", 11: "b"}[diff]
+    return tuple(names)
 
 
 def _accidentals(s: str, unicode: bool) -> str:
@@ -172,11 +232,10 @@ def _accidentals(s: str, unicode: bool) -> str:
 
 
 def format_note(pc: int, key_tonic: int | None = None, key_mode: Mode | None = None,
-                unicode: bool = True) -> str:
-    return _accidentals(note_names(key_tonic, key_mode)[pc % 12], unicode)
+                unicode: bool = True, spelling: Spelling = None) -> str:
+    return _accidentals(note_names(key_tonic, key_mode, spelling)[pc % 12], unicode)
 
 
-LETTERS = "CDEFGAB"
 # Letter steps from the root for each bass interval (semitones), as its degree is written.
 BASS_LETTER_STEPS = (0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6)
 _AWKWARD = frozenset({"Fb", "Cb", "E#", "B#"})
@@ -196,14 +255,14 @@ def spell_bass(root_name: str, bass: int, names: tuple[str, ...] | list[str]) ->
 
 
 def format_chord(label: str, key_tonic: int | None = None, key_mode: Mode | None = None,
-                 unicode: bool = True) -> str:
+                 unicode: bool = True, spelling: Spelling = None) -> str:
     """'E:min7' → 'Em7'; 'D:maj/3' → 'D/F♯'; 'N' → 'N.C.'."""
     c = parse(label)
     if c.special == "N":
         return "N.C."
     if c.special == "X":
         return "?"
-    names = note_names(key_tonic, key_mode)
+    names = note_names(key_tonic, key_mode, spelling)
     root = names[c.root]
     suffix = SUFFIX[c.quality]
     if unicode:
@@ -215,9 +274,9 @@ def format_chord(label: str, key_tonic: int | None = None, key_mode: Mode | None
     return s
 
 
-def format_key(tonic: int, mode: Mode, unicode: bool = True) -> str:
-    """Key name: (6, 'major') → 'G♭', (9, 'minor') → 'Am'."""
-    name = format_note(tonic, tonic, mode, unicode)
+def format_key(tonic: int, mode: Mode, unicode: bool = True, spelling: Spelling = None) -> str:
+    """Key name: (6, 'major') → 'G♭', (6, 'major', '#') → 'F♯', (9, 'minor') → 'Am'."""
+    name = _accidentals(tonic_name(tonic, mode, spelling), unicode)
     return name + ("m" if mode == "minor" else "")
 
 

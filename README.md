@@ -19,10 +19,18 @@ the right one), save.
   bar grid (numbered bars, one cell per beat) or a timeline. The view follows the music until you
   scroll; "Back to now" takes you back. Playback can be slowed down without changing pitch. The
   screen stays on while a song plays (where the browser allows it: over HTTPS, or on localhost).
+- **Sound** (the speaker beside the speed): the song's volume, **auto volume** (every song at
+  about the same loudness: each song is measured once when it's added, and turned up or down
+  towards −16 LUFS, never so far up that it would distort), and two things to play along with,
+  each with its own volume: **the chords** as shown (a soft keyboard sound, in the recording's
+  key and tuning, struck at each chord and each bar) and a **metronome** (a click on every beat,
+  higher where a bar starts). Remembered in the browser.
 - **Chord shapes** for guitar and ukulele (from chords-db) and piano, with a left-handed option.
 - **Keys**: the grid and the timeline show the key at the start and at every key change, and
   chords are named in the key they are in (B♭, not A♯, after a step up from A). Click a key to
-  change it, move the key change or remove it.
+  change it, move the key change or remove it. A key with two names can be written either way:
+  C♯ or D♭ major, F♯ or G♭, B or C♭ (and D♯ or E♭ minor, G♯ or A♭, A♯ or B♭); its chords
+  follow, with E♯ in C♯ major and F♭ in C♭ major.
 - **Tuning**: what A is tuned to in the recording (standard is A = 440 Hz). A recording tuned
   10 cents or more away, such as A = 432 Hz or an old tape running a little fast, says so, with
   what to set your tuner to; its chords are named as the nearest ones. Songs whose chords were
@@ -42,10 +50,10 @@ the right one), save.
   stretch, one chord for just that stretch. Move where a chord starts by a beat, remove a change,
   start a new key from a beat.
 - **Fix the beat** in Beat mode, for the whole song or just a stretch: twice or half as many
-  beats, even out beats that wobble, move beats a little or half a beat, beats per bar and the
-  bar lines; at a single beat, start a bar there, remove it or add a missed one. A tempo line
-  above the grid shows where the tempo jumps or wobbles, uneven beats are striped, and a click on
-  every beat lets you hear whether they're right. Then find the chords again on the corrected
+  beats, even out beats that wobble (to a number of beats, or to a tempo you set, in BPM), move
+  beats a little or half a beat, beats per bar and the bar lines; at a single beat, start a bar
+  there, remove it or add a missed one. A tempo line above the grid shows where the tempo jumps or
+  wobbles, uneven beats are striped, and the metronome lets you hear whether they're right. Then find the chords again on the corrected
   beats (see [Fixing the beat](docs/accuracy.md#fixing-the-beat)).
 - **Log in** with one password, or with **single sign-on** (OpenID Connect: Authentik, Keycloak,
   Google, …) where everyone has their own songs (see
@@ -60,6 +68,8 @@ the right one), save.
   Enter to set it and go on to the next chord; [ and ] start the chord a beat earlier or later,
   Delete joins it to the chord before. In Beat mode, D, H and E double, halve and even out the
   selected beats (the full list is under "Keyboard shortcuts" in each edit mode).
+- **Version**: at the bottom of every page (signed in), such as "Chordlark 1.2.3 · build 42", so
+  it's clear which release is deployed ("development version" for a build of your own).
 - **Experimental**: import from YouTube with yt-dlp (off by default; see
   [docs/youtube-import.md](docs/youtube-import.md)).
 

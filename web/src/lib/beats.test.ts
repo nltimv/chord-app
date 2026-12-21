@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  addBeatAfter, addBeatBefore, barLength, barLines, barTempo, beatLengths, doubleBeats, estimateTempo, evenOut,
+  addBeatAfter, addBeatBefore, barLength, barLines, barTempo, beatLengths, doubleBeats, estimateTempo, evenOut, evenOutAtTempo,
   halfBeatLater, halveBeats, moveBarLines, nudgeBeats, nudgeStep, removeBeats, sameBeats, setBarLength,
   spanTempo, startBarAt, tempoHint, unevenBeats, wholeSong, type Fix, type Span,
 } from "./beats";
@@ -267,6 +267,32 @@ describe("evening out", () => {
     const end = { ...base, beats: beats.map((t, i) => (i === 14 ? 7.6 : t)) };
     expect(ok(evenOut(end, { from: 12, to: 15 })).sheet.beats).toEqual(base.beats);
     expect(evenOut(base, { from: 15, to: 15 }, 2)).toBeNull();
+  });
+
+  it("spaces the beats at a set tempo from the first one", () => {
+    // Wobbly beats in a 120 BPM song: at 120, they're even again.
+    const { sheet: s, span } = ok(evenOutAtTempo(wobbly, { from: 4, to: 7 }, 120));
+    expect(s.beats).toEqual(base.beats);
+    expect(span).toEqual({ from: 4, to: 7 });
+    expect(starts(s)).toEqual([0, 0.5, 3.5]);
+    expect(evenOutAtTempo(base, { from: 4, to: 7 }, 120)).toBeNull(); // already there
+    expect(evenOutAtTempo(base, { from: 4, to: 7 }, 10)).toBeNull(); // too slow to be a beat
+  });
+
+  it("fits as many beats at the tempo as best fill the stretch, and keeps the beat after it", () => {
+    // Bars 1–2 at 100 BPM: 4 s from the first beat to bar 3 holds about 6.7 beats of 0.6 s, so 7.
+    const { sheet: s, span } = ok(evenOutAtTempo(base, { from: 0, to: 7 }, 100));
+    expect(s.beats.slice(0, 8)).toEqual([0.5, 1.1, 1.7, 2.3, 2.9, 3.5, 4.1, 4.5]);
+    expect(s.beats.slice(7)).toEqual(base.beats.slice(8)); // from bar 3 on, nothing moved
+    expect(span).toEqual({ from: 0, to: 6 });
+    expect(barLines(s)).toEqual([0, 3, 7, 11]); // bar 2 starts on the new beat nearest to 2.5 s
+  });
+
+  it("goes on at the tempo to about the last beat at the end of the song", () => {
+    const { sheet: s } = ok(evenOutAtTempo(base, all(base), 125));
+    expect(s.beats).toHaveLength(17); // 7.5 s from the first beat to the last is 15.6 beats of 0.48 s
+    expect(s.beats[16]).toBeCloseTo(8.18, 3);
+    expect(s.tempo_bpm).toBeCloseTo(125, 0);
   });
 });
 

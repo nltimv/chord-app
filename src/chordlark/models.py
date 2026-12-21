@@ -85,6 +85,9 @@ def song_summary(db: Database, row: sqlite3.Row) -> dict[str, Any]:
         "key": key,
         "tempo_bpm": tempo,
         "tuning_hz": tuning,
+        # EBU R 128 integrated loudness and true peak; None until measured.
+        "loudness_lufs": row["loudness_lufs"],
+        "peak_db": row["peak_db"],
         "has_chords": has_chords,
         "analysis": (
             {

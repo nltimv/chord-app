@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
+import Backdrop from "./components/Backdrop";
 import Library from "./components/Library";
 import Login from "./components/Login";
 import SongPage from "./components/SongPage";
 import { Logo } from "./components/ui";
 import { api, setUnauthorizedHandler } from "./lib/api";
 import type { SessionInfo } from "./lib/types";
+import { describeVersion } from "./lib/version";
 import { Link, navigate, usePath } from "./router";
 
 export default function App() {
+  return (
+    <>
+      <Backdrop />
+      <Page />
+    </>
+  );
+}
+
+function Page() {
   const [session, setSession] = useState<SessionInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const path = usePath();
@@ -63,14 +74,27 @@ export default function App() {
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 pb-16 print:max-w-none print:px-0">
+      <main className="page-surface mx-auto max-w-6xl px-4 pb-16 print:max-w-none print:px-0">
         {songMatch ? (
           <SongPage key={songMatch[1]} songId={decodeURIComponent(songMatch[1])} config={session.config!} />
         ) : (
           <Library config={session.config!} />
         )}
       </main>
+      <Footer version={session.config?.version} />
     </div>
+  );
+}
+
+/** Which version this is, so it's clear what's deployed. */
+function Footer({ version }: { version: string | undefined }) {
+  const text = describeVersion(version);
+  if (!text) return null;
+  return (
+    <footer className="no-print mx-auto max-w-6xl px-4 py-5 text-center text-xs text-stone-500 dark:text-stone-400"
+      data-testid="app-version">
+      {text}
+    </footer>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 export function Logo() {
   return (
@@ -88,9 +88,52 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
   );
 }
 
+/** A button that opens a small panel below it; a click outside it or Escape closes it.
+ * `closeOnButtons`: a button in the panel (but not a switch) closes it too, as in a menu.
+ * `dot`: a small dot on the button, for something worth a look inside. */
+export function Popover({ label, button, children, testId, dot = false, closeOnButtons = false }: {
+  label: string; button: ReactNode; children: ReactNode; testId: string; dot?: boolean; closeOnButtons?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("click", close);
+    window.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("click", close);
+      window.removeEventListener("keydown", onKey, true);
+    };
+  }, [open]);
+  return (
+    <div ref={ref} className="relative">
+      <button className="btn-quiet relative h-9 w-8 p-0 text-lg leading-none sm:w-9" aria-label={label} aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}>
+        {button}{dot && <span className="absolute right-1 top-1.5 h-2 w-2 rounded-full bg-glow-500" aria-hidden="true" />}
+      </button>
+      {open && (
+        <div className="absolute right-0 z-30 mt-1 w-72 max-w-[calc(100vw-2rem)] space-y-2 rounded-xl border border-stone-200 bg-white p-3 text-sm shadow-lg dark:border-stone-800 dark:bg-stone-900"
+          data-testid={testId}
+          onClick={closeOnButtons ? (e) => (e.target as HTMLElement).closest("button:not([role=switch])") && setOpen(false) : undefined}>
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 /** A sheet that slides up from the bottom (phones) or sits in a dialog (larger screens).
- * `keepKeys`: the page's keyboard shortcuts keep working while it is open. */
-/** `actions`: buttons beside Close (such as Undo, which the sheet would otherwise cover). */
+ * `keepKeys`: the page's keyboard shortcuts keep working while it is open.
+ * `actions`: buttons beside Close (such as Undo, which the sheet would otherwise cover). */
 export function BottomSheet({ open, onClose, title, children, keepKeys = false, actions }: {
   open: boolean; onClose: () => void; title: string; children: ReactNode; keepKeys?: boolean; actions?: ReactNode;
 }) {

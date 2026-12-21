@@ -1,7 +1,7 @@
 // Keys as regions of the song, and edits to them. A sheet keeps its key in `key` while the song
 // stays in one key, and in `keys` (regions covering the song) once it changes key.
 import { TIME_TOLERANCE } from "./sheet";
-import { formatNote, parseNote } from "./theory";
+import { parseNote, tonicName, type Spelling } from "./theory";
 import type { ChordSheet, KeyRegion, Mode } from "./types";
 
 export const MAX_KEY_REGIONS = 100; // as in sheet.py
@@ -53,12 +53,14 @@ function withRegions(sheet: ChordSheet, regions: KeyRegion[]): ChordSheet {
 
 const round3 = (x: number) => Math.round(x * 1000) / 1000;
 
-/** Set the key of region i (tonic as a pitch class). The key counts as certain. */
-export function setRegionKey(sheet: ChordSheet, i: number, tonic: number, mode: Mode): ChordSheet {
+/** Set the key of region i (tonic as a pitch class; `spelling` for the other name of a key that
+ * has two, such as C♯ for D♭ major). The key counts as certain. */
+export function setRegionKey(sheet: ChordSheet, i: number, tonic: number, mode: Mode, spelling: Spelling = null): ChordSheet {
   const regions = keyRegions(sheet).map((r) => ({ ...r }));
   const r = regions[i];
-  if (!r || (pcOf(r) === tonic && r.mode === mode && r.confidence === 1)) return sheet;
-  regions[i] = { ...r, tonic: formatNote(tonic, tonic, mode, false), mode, confidence: 1 };
+  const name = tonicName(tonic, mode, spelling);
+  if (!r || (r.tonic === name && r.mode === mode && r.confidence === 1)) return sheet;
+  regions[i] = { ...r, tonic: name, mode, confidence: 1 };
   return withRegions(sheet, regions);
 }
 

@@ -3,7 +3,8 @@ import { api, ApiError } from "../lib/api";
 import {
   barLines, doubleBeats, evenOut, halveBeats, nudgeBeats, removeBeats, sameBeats, startBarAt, unevenBeats, type Fix,
 } from "../lib/beats";
-import { useClickTrack } from "../lib/click";
+import { mixer } from "../lib/audio";
+import { chordStrikes, chordTrack } from "../lib/chordSound";
 import { Clock, useClock } from "../lib/clock";
 import { keyMarks, makeNamer, soundingKeys, type Namer } from "../lib/display";
 import { formatDate, formatTime } from "../lib/format";
@@ -18,6 +19,9 @@ import {
 } from "../lib/sheet";
 import { displayLabel, formatTuning, offStandard, tuningCents, type DisplayOptions } from "../lib/theory";
 import type { Analysis, ChordSheet, ChordsView, SessionInfo, SongDetail } from "../lib/types";
+import { useTrack } from "../lib/schedule";
+import { metronome } from "../lib/metronome";
+import { autoGainDb, loadSound, saveSound, sliderGain, songGain, TURNED_ON, type Part, type Sound } from "../lib/sound";
 import { useScreenAwake } from "../lib/wakeLock";
 import { Link, setNavigationGuard } from "../router";
 import { AnalysisProgress, FindChords } from "./AnalysisPanel";
@@ -31,6 +35,7 @@ import { DiagramStrip, LargeDiagram } from "./Diagrams";
 import ExportMenu from "./ExportMenu";
 import { MediaView, NowPlaying, Transport } from "./Player";
 import Shortcuts from "./Shortcuts";
+import SoundMenu from "./Sound";
 import TempoStrip from "./TempoStrip";
 import Timeline from "./Timeline";
 import { Banner, BottomSheet, Spinner, Toggle, useMediaQuery } from "./ui";
@@ -64,7 +69,6 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const [entry, setEntry] = useState<Entry | null>(null); // text typed into the chord box
   const entryCount = useRef(0);
   const [keySel, setKeySel] = useState<number | null>(null); // the key region being edited
-  const [click, setClick] = useState(false); // Beat mode: a click on every beat
   const [moreOpen, setMoreOpen] = useState(false); // phones, Beat mode: the rest of the fixes
   const [note, setNote] = useState<string | null>(null);
   const [following, setFollowing] = useState(true);
@@ -74,7 +78,11 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const [againOpen, setAgainOpen] = useState(false);
   const [shapesOpen, setShapesOpen] = useState(false);
   const [stickyH, setStickyH] = useState(0);
-  const clock = useMemo(() => new Clock(), []);
+  const clock = useMemo(() => {
+    const c = new Clock();
+    c.beforePlay = () => mixer.wake(); // sound may only start from the click that plays
+    return c;
+  }, []);
   const stickyRef = useRef<HTMLDivElement>(null);
   const wide = useMediaQuery("(min-width: 1024px)");
 
@@ -292,7 +300,42 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     if (playing) setFollowing(true);
   }, [playing]);
   useScreenAwake(playing);
-  useClickTrack(clock, click && mode === "beat", beats, accents);
+
+  // ---- sound: the song's volume, and the chords and the metronome played along ----------------
+  const [sound, setSoundState] = useState<Sound>(loadSound);
+  const lastOn = useRef<Record<Part, number>>({ song: 1, chords: TURNED_ON, metronome: TURNED_ON });
+  const setSound = useCallback((p: Partial<Sound>) => {
+    setSoundState((old) => {
+      const next = { ...old, ...p };
+      saveSound(next);
+      return next;
+    });
+  }, []);
+  /** A part turned on (at the level it had before) or off. */
+  const toggle = useCallback((part: Part, on: boolean) => {
+    setSoundState((old) => {
+      if (old[part] > 0) lastOn.current[part] = old[part];
+      const next = { ...old, [part]: on ? (lastOn.current[part] || TURNED_ON) : 0 };
+      saveSound(next);
+      return next;
+    });
+  }, []);
+  const autoDb = autoGainDb(song?.loudness_lufs, song?.peak_db);
+  useEffect(() => {
+    mixer.set("song", songGain(sound, autoDb));
+    mixer.set("chords", sliderGain(sound.chords));
+    mixer.set("metronome", sliderGain(sound.metronome));
+  }, [sound, autoDb]);
+  const chordsOn = sound.chords > 0;
+  const metronomeOn = sound.metronome > 0 && beats.length > 1;
+  const a4 = sheet?.tuning_hz ?? view?.detected?.tuning_hz ?? 440;
+  const simple = prefs.simple;
+  const chordMaker = useMemo(
+    () => (chordsOn && sheet ? chordTrack(chordStrikes(sheet, simple), a4) : null),
+    [chordsOn, sheet, simple, a4]);
+  const metronomeMaker = useMemo(() => (metronomeOn ? metronome(beats, accents) : null), [metronomeOn, beats, accents]);
+  useTrack(clock, "chords", chordMaker);
+  useTrack(clock, "metronome", metronomeMaker);
 
   // Scrolling the page by hand stops the grid from following playback.
   useEffect(() => {
@@ -644,7 +687,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const keyEditor = mode === "chords" && keySel !== null && sheet && keySel < keyRegions(sheet).length && (
     <KeyEditor key={keySel} sheet={sheet} index={keySel} transpose={display.transpose}
       onClose={() => setKeySel(null)}
-      onSet={(tonic, m) => edit((s) => setRegionKey(s, keySel, tonic, m))}
+      onSet={(tonic, m, spelling) => edit((s) => setRegionKey(s, keySel, tonic, m, spelling))}
       onMove={(t) => edit((s) => moveKeyChange(s, keySel, t))}
       onRemove={() => {
         edit((s) => removeKeyChange(s, keySel));
@@ -681,7 +724,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
     <>
       {!wide && mode === "beat" && (
         <div className="space-y-2 border-b border-stone-200 pb-2 dark:border-stone-800">
-          <Toggle label="Click on the beat" checked={click} onChange={setClick} />
+          <Toggle label="Metronome" checked={metronomeOn} onChange={(on) => toggle("metronome", on)} />
           {findAgain && (
             <>
               <button className="btn-primary w-full" onClick={findAgain} disabled={!!active || saving}>Find chords on these beats</button>
@@ -744,11 +787,14 @@ export default function SongPage({ songId, config }: { songId: string; config: C
 
       <div ref={stickyRef} className="no-print sticky top-0 z-20 -mx-4 space-y-2 border-b border-stone-200 bg-stone-50/95 px-4 py-2 backdrop-blur dark:border-stone-800 dark:bg-stone-950/95">
         {sheet && <NowPlaying clock={clock} sheet={sheet} namer={namer} bars={bars} lowConfidence={config.low_confidence} />}
-        <Transport clock={clock} duration={song.duration_s} />
+        <Transport clock={clock} duration={song.duration_s} extra={
+          <SoundMenu sound={sound} onChange={setSound} onToggle={toggle} autoDb={autoDb}
+            measured={song.loudness_lufs != null} hasBeats={canBeat} />
+        } />
         {sheet && (
           <EditBar mode={mode} onMode={setMode} beatMode={canBeat} dirty={dirty} saving={saving}
             canUndo={history.undo.length > 0} canRedo={history.redo.length > 0} onUndo={undoLast} onRedo={redoLast}
-            onSave={() => save()} click={click} onClick={setClick}
+            onSave={() => save()} metronome={metronomeOn} onMetronome={(on) => toggle("metronome", on)}
             onFindAgain={findAgain} busy={!!active || saving} menu={menu} compact={!wide} />
         )}
       </div>

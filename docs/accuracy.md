@@ -114,7 +114,11 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 - **New key from here** starts a key change at the beat you clicked.
 - Click a **key** above the grid (or on the timeline) to fix it: choose its **key note** and
   **major or minor**, **move the key change** by a bar or a beat, or **remove** it, so the key
-  before it carries on. Chord names follow the keys you set.
+  before it carries on. Chord names follow the keys you set. A key with two names (D♭ or C♯
+  major, G♭ or F♯, B or C♭; E♭ or D♯ minor, G♯ or A♭, B♭ or A♯) shows **Written as** to choose
+  one. Chords are spelled as the key's scale is written: C♯ major has E♯m and B♯dim, C♭ major
+  F♭ and C♭ (so do G♭ major and E♭ minor). Transposed, the key keeps its sharps or flats where it
+  can: C♯ major up a fourth is F♯ major, not G♭. Keys found by the analysis use the usual name.
 - **Save** stores your version; **Back to detected** (in the ⋯ menu beside Save) throws it away.
   Undo and redo bring back the selection with each edit. Exports and prints use the saved chords.
 
@@ -126,9 +130,9 @@ long, shows each bar's tempo (in amber where it is far from the song's), and str
 that are uneven: more than 15 % longer or shorter than the beats on each side of them (the three
 before and the three after). A clean tempo change is not marked, because each beat is like the
 beats on one side of it. Above the grid, a tempo line shows the whole song, with the song's
-tempo, twice it and half it marked; click it to go there. **Click on the beat** plays a click on
-every beat as the song plays (on a phone it is in the ⋯ menu), so you can hear whether the beats
-are right.
+tempo, twice it and half it marked; click it to go there. **Metronome** plays a click on every
+beat as the song plays, higher where a bar starts (on a phone it is in the ⋯ menu; its volume is
+in the Sound menu beside the speed), so you can hear whether the beats are right.
 
 Select what to fix: a beat, a stretch (Shift-click, drag, or click a bar number; on a phone, tap
 a beat and then **Select to…**, or under **More** choose **This bar**, **8 bars**, **To the
@@ -138,9 +142,15 @@ end** or **Whole song**), or the whole song (Ctrl/⌘+A). The fixes work on the 
   **Half as many beats** keeps every other one, those on the side of the first bar line. The
   bars keep their number of beats, so the selection gets twice or half as many bars, laid out
   from its first bar line; the bars after it follow on.
-- **Even out** spaces the beats evenly. The first selected beat and the beat after the selection
-  stay where they are (at the end of the song: the first and the last selected beat). The number
-  of beats stays the same unless you change it with − and +.
+- **Even out** spaces the beats evenly. Even out to **Beats**: the first selected beat and the
+  beat after the selection stay where they are (at the end of the song: the first and the last
+  selected beat), and the number of beats stays the same unless you change it with − and +. Even
+  out to **Tempo**: the beats are laid out at exactly the tempo you set (20 to 300 BPM, typed or
+  with − and +), from the first selected beat, as many as fit before the beat after the selection
+  (only the last gap, to that beat, can be a little longer or shorter); at the end of the song, as
+  far as the last selected beat. It starts at the selection's own tempo. The note under it says
+  how many beats that makes. On a phone, Even out in the bar at the bottom keeps the number of
+  beats; the tempo is under **More**.
 - **← A little** and **A little →** move the beats by a tenth of a beat; **Half a beat →** moves
   them half a beat later (beats found between the real ones).
 - **Beats per bar** (2 to 12): for the whole song, a song in 3/4 shown in 4 or the other way

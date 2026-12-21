@@ -62,8 +62,11 @@ def _limited(cmd: list[str], timeout: float) -> list[str]:
     return [prlimit, f"--as={MEMORY_LIMIT_BYTES}", f"--cpu={cpu}", "--", *cmd]
 
 
-def run_tool(cmd: list[str], timeout: float, stdout_limit: int | None = None) -> bytes:
-    """Run ffmpeg/ffprobe with limits. Returns stdout. Raises MediaError on failure."""
+def run_tool(
+    cmd: list[str], timeout: float, stdout_limit: int | None = None, *, stderr: bool = False
+) -> bytes:
+    """Run ffmpeg/ffprobe with limits. Returns stdout (or stderr, where ffmpeg reports what a
+    filter measured). Raises MediaError on failure."""
     with _sem():
         try:
             proc = subprocess.run(
@@ -79,9 +82,10 @@ def run_tool(cmd: list[str], timeout: float, stdout_limit: int | None = None) ->
             raise MediaError("ffmpeg is not installed on the server.", 500) from e
     if proc.returncode != 0:
         raise MediaError("This file could not be read as a song or a video.")
-    if stdout_limit is not None and len(proc.stdout) > stdout_limit:
+    out = proc.stderr if stderr else proc.stdout
+    if stdout_limit is not None and len(out) > stdout_limit:
         raise MediaError("This file is too large to read.")
-    return proc.stdout
+    return out
 
 
 @dataclass(frozen=True)

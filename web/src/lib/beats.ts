@@ -222,6 +222,46 @@ export function evenOut(sheet: ChordSheet, span: Span, count?: number): Fix | nu
     const step = (old[s.to] - a) / (want - 1);
     for (let k = 0; k < want; k++) fresh.push(round3(a + k * step));
   }
+  return replaceStretch(sheet, s, fresh);
+}
+
+/** The slowest and fastest tempo to even out at (BPM). */
+export const MIN_BPM = 20;
+export const MAX_BPM = 300;
+
+/**
+ * The beats in the stretch at exactly `bpm`, from its first beat: for a song played to a steady
+ * tempo whose beats were found a little off. Where a beat follows the stretch it stays where it is,
+ * and the stretch gets as many beats as fit best before it (so only its last beat may be a little
+ * longer or shorter); at the end of the song, the beats go on to about where the last one was.
+ * Bar lines and chords go with their beats, as for `evenOut`.
+ */
+export function evenOutAtTempo(sheet: ChordSheet, span: Span, bpm: number): Fix | null {
+  const old = sheet.beats;
+  const s = fit(sheet, span);
+  if (!s || !(bpm >= MIN_BPM && bpm <= MAX_BPM)) return null;
+  const step = 60 / bpm;
+  const a = old[s.from];
+  let count: number;
+  if (s.to + 1 < old.length) {
+    count = Math.max(1, Math.round((old[s.to + 1] - a) / step));
+    // The last beat must not come too close to the one after the stretch.
+    while (count > 1 && old[s.to + 1] - (a + (count - 1) * step) < MIN_GAP_S * 2) count--;
+  } else {
+    count = Math.floor((old[s.to] - a) / step + 0.5) + 1;
+    while (count > 1 && a + (count - 1) * step >= sheet.duration_s - TIME_TOLERANCE) count--;
+  }
+  const fresh = Array.from({ length: count }, (_, k) => round3(a + k * step));
+  return replaceStretch(sheet, s, fresh);
+}
+
+/** The stretch's beats replaced by `fresh` (in order, from its first beat). Bar lines and chords
+ * stay on their beats: by position when there are as many beats as before, else on the new beat
+ * nearest to where they were. Null when nothing would change. */
+function replaceStretch(sheet: ChordSheet, s: Span, fresh: number[]): Fix | null {
+  const old = sheet.beats;
+  const had = s.to - s.from + 1;
+  const want = fresh.length;
   if (want === had && fresh.every((t, k) => Math.abs(t - old[s.from + k]) <= TIME_TOLERANCE)) return null;
   const nearest = (t: number) => {
     let best = 0;

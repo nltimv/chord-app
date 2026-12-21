@@ -3,17 +3,22 @@
 // the most used ones sit in a bar at the bottom (the grid stays in view) and More opens the rest.
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  addBeatAfter, addBeatBefore, barLength, beatLengths, doubleBeats, estimateTempo, evenOut, halfBeatLater, halveBeats,
-  MAX_BEATS_PER_BAR, maxEvenCount, MIN_BEATS_PER_BAR, moveBarLines, nudgeBeats, nudgeStep, removeBeats, setBarLength,
-  spanTempo, startBarAt, tempoHint, type Fix, type Span,
+  addBeatAfter, addBeatBefore, barLength, beatLengths, doubleBeats, estimateTempo, evenOut, evenOutAtTempo, halfBeatLater,
+  halveBeats, MAX_BEATS_PER_BAR, MAX_BPM, maxEvenCount, MIN_BEATS_PER_BAR, MIN_BPM, moveBarLines, nudgeBeats, nudgeStep,
+  removeBeats, setBarLength, spanTempo, startBarAt, tempoHint, type Fix, type Span,
 } from "../lib/beats";
 import { describeSpan, type Quick } from "../lib/selection";
 import type { ChordSheet } from "../lib/types";
 import Shortcuts from "./Shortcuts";
+import { Segmented } from "./ui";
+
+/** Even out to a number of beats, or to a tempo. */
+type EvenBy = "count" | "tempo";
+let lastEvenBy: EvenBy = "count"; // kept while the page is open, from one selection to the next
 
 /** Every fix for a selection, worked out once (null: it would change nothing, so its button is
  * off). */
-function useFixes(sheet: ChordSheet, span: Span, count: number) {
+function useFixes(sheet: ChordSheet, span: Span, count: number, by: EvenBy, bpm: number) {
   return useMemo(() => {
     const one = span.from === span.to;
     const per = barLength(sheet, span);
@@ -22,7 +27,7 @@ function useFixes(sheet: ChordSheet, span: Span, count: number) {
       per,
       double: one ? null : doubleBeats(sheet, span),
       halve: halveBeats(sheet, span),
-      even: one ? null : evenOut(sheet, span, count),
+      even: one ? null : by === "tempo" ? evenOutAtTempo(sheet, span, bpm) : evenOut(sheet, span, count),
       earlier: nudgeBeats(sheet, span, -1),
       later: nudgeBeats(sheet, span, 1),
       half: halfBeatLater(sheet, span),
@@ -35,12 +40,13 @@ function useFixes(sheet: ChordSheet, span: Span, count: number) {
       addAfter: one ? addBeatAfter(sheet, span.from) : null,
       addBefore: one && span.from === 0 ? addBeatBefore(sheet) : null,
     };
-  }, [sheet, span, count]);
+  }, [sheet, span, count, by, bpm]);
 }
 
 type Fixes = ReturnType<typeof useFixes>;
 
 const btn = "btn-outline h-8 px-2.5 py-0 text-sm";
+const plural = (n: number) => `${n} beat${n === 1 ? "" : "s"}`;
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -72,6 +78,31 @@ function Count({ value, min, max, onChange }: { value: number; min: number; max:
   );
 }
 
+/** − 120 BPM + (typed, or a BPM at a time). */
+function Tempo({ value, onChange }: { value: number; onChange: (v: number) => void }) {
+  const [text, setText] = useState(String(value));
+  const set = (v: number) => {
+    const c = Math.min(MAX_BPM, Math.max(MIN_BPM, Math.round(v * 10) / 10));
+    setText(String(c));
+    onChange(c);
+  };
+  return (
+    <span className="inline-flex items-center gap-1" role="group" aria-label="Tempo">
+      <button className="btn-outline h-8 w-8 p-0" disabled={value <= MIN_BPM} onClick={() => set(Math.ceil(value) - 1)} aria-label="One BPM slower">−</button>
+      <input className="input h-8 w-16 px-1.5 py-0 text-center tabular-nums" inputMode="decimal" value={text}
+        aria-label="Tempo to even out at, in BPM" data-testid="even-bpm"
+        onChange={(e) => {
+          setText(e.target.value);
+          const v = Number(e.target.value.replace(",", "."));
+          if (v >= MIN_BPM && v <= MAX_BPM) onChange(v);
+        }}
+        onBlur={() => set(value)} onKeyDown={(e) => e.key === "Enter" && set(value)} />
+      <span className="mx-0.5 text-sm text-stone-600 dark:text-stone-300">BPM</span>
+      <button className="btn-outline h-8 w-8 p-0" disabled={value >= MAX_BPM} onClick={() => set(Math.floor(value) + 1)} aria-label="One BPM faster">+</button>
+    </span>
+  );
+}
+
 /** What the selection's tempo is, and a hint when it looks like a known mistake. */
 function about(sheet: ChordSheet, span: Span, uneven: boolean[]): { tempo: string | null; hint: string | null } {
   const song = estimateTempo(sheet.beats);
@@ -98,8 +129,9 @@ function about(sheet: ChordSheet, span: Span, uneven: boolean[]): { tempo: strin
   return { tempo, hint: null };
 }
 
-function Tools({ sheet, span, f, count, setCount, onFix, part }: {
+function Tools({ sheet, span, f, count, setCount, by, setBy, bpm, setBpm, onFix, part }: {
   sheet: ChordSheet; span: Span; f: Fixes; count: number; setCount: (n: number) => void;
+  by: EvenBy; setBy: (b: EvenBy) => void; bpm: number; setBpm: (v: number) => void;
   onFix: (r: Fix | null) => void; part: "panel" | "more";
 }) {
   const ms = Math.round(nudgeStep(sheet, span) * 1000);
@@ -115,8 +147,19 @@ function Tools({ sheet, span, f, count, setCount, onFix, part }: {
       )}
       {!f.one && (
         <Group title="Spacing">
-          <FixButton fix={f.even} onFix={onFix} title="Space the beats evenly; the first beat and the one after the selection stay">Even out</FixButton>
-          <Count value={count} min={1} max={maxEvenCount(sheet, span)} onChange={setCount} />
+          <FixButton fix={f.even} onFix={onFix} title={by === "tempo"
+            ? "Space the beats at this tempo from the first one; the beat after the selection stays"
+            : "Space the beats evenly; the first beat and the one after the selection stay"}>Even out</FixButton>
+          <Segmented<EvenBy> label="Even out to" value={by} onChange={setBy}
+            options={[{ value: "count", label: "Beats" }, { value: "tempo", label: "Tempo" }]} />
+          {by === "count"
+            ? <Count value={count} min={1} max={maxEvenCount(sheet, span)} onChange={setCount} />
+            : <Tempo value={bpm} onChange={setBpm} />}
+          {by === "tempo" && f.even && (
+            <p className="w-full text-xs text-stone-500" data-testid="even-result">
+              {plural(f.even.span.to - f.even.span.from + 1)} at {bpm} BPM, from the first selected beat
+            </p>
+          )}
         </Group>
       )}
       <Group title="Move">
@@ -180,7 +223,13 @@ export default function BeatPanel({ sheet, span, uneven, onFix, onClose, onQuick
   onQuick: (q: Quick) => void; part: "panel" | "more";
 }) {
   const [count, setCount] = useState(span.to - span.from + 1);
-  const f = useFixes(sheet, span, count);
+  const [by, setByState] = useState<EvenBy>(lastEvenBy);
+  const setBy = (b: EvenBy) => {
+    lastEvenBy = b;
+    setByState(b);
+  };
+  const [bpm, setBpm] = useState(() => Math.round(spanTempo(sheet.beats, span) ?? estimateTempo(sheet.beats) ?? 120));
+  const f = useFixes(sheet, span, count, by, bpm);
   const { tempo, hint } = about(sheet, span, uneven);
   return (
     <div className="space-y-4" data-testid="beat-panel">
@@ -200,7 +249,8 @@ export default function BeatPanel({ sheet, span, uneven, onFix, onClose, onQuick
           <button className={btn} onClick={() => onQuick("all")}>Whole song</button>
         </Group>
       )}
-      <Tools sheet={sheet} span={span} f={f} count={count} setCount={setCount} onFix={onFix} part={part} />
+      <Tools sheet={sheet} span={span} f={f} count={count} setCount={setCount} by={by} setBy={setBy} bpm={bpm} setBpm={setBpm}
+        onFix={onFix} part={part} />
       {part === "panel" && <Shortcuts mode="beat" />}
     </div>
   );
