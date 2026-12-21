@@ -28,7 +28,9 @@ the right one), save.
 - **Chord shapes** for guitar and ukulele (from chords-db) and piano, with a left-handed option.
 - **Keys**: the grid and the timeline show the key at the start and at every key change, and
   chords are named in the key they are in (B♭, not A♯, after a step up from A). Click a key to
-  change it, move the key change or remove it.
+  change it, move the key change or remove it. A key with two names can be written either way:
+  C♯ or D♭ major, F♯ or G♭, B or C♭ (and D♯ or E♭ minor, G♯ or A♭, A♯ or B♭); its chords
+  follow, with E♯ in C♯ major and F♭ in C♭ major.
 - **Tuning**: what A is tuned to in the recording (standard is A = 440 Hz). A recording tuned
   10 cents or more away, such as A = 432 Hz or an old tape running a little fast, says so, with
   what to set your tuner to; its chords are named as the nearest ones. Songs whose chords were

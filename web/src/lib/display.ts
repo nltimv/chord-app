@@ -1,5 +1,7 @@
 // Chord names as shown in the UI, following the same rules as the exports (export.py).
-import { displayLabel, formatChord, formatKey, parseNote, shapeKey, type DisplayOptions } from "./theory";
+import {
+  displayLabel, formatChord, formatKey, keySpelling, parseNote, shapeKey, type DisplayOptions, type Spelling,
+} from "./theory";
 import { keyRegions } from "./keys";
 import type { ChordSheet, Key, Mode } from "./types";
 
@@ -10,12 +12,13 @@ type AnyKey = Pick<Key, "tonic" | "mode">;
 
 const TOL = 1e-3;
 
-function tonicOf(key: AnyKey | null): [number | null, Mode | null] {
-  if (!key) return [null, null];
+/** A key's tonic (a pitch class), its mode, and how it's written (C♯ or D♭ major). */
+function tonicOf(key: AnyKey | null): [number | null, Mode | null, Spelling] {
+  if (!key) return [null, null, null];
   try {
-    return [parseNote(key.tonic), key.mode];
+    return [parseNote(key.tonic), key.mode, keySpelling(key.tonic, key.mode)];
   } catch {
-    return [null, null];
+    return [null, null, null];
   }
 }
 
@@ -28,14 +31,14 @@ export function keyAt(sheet: Pick<ChordSheet, "key" | "keys">, t: number): AnyKe
 }
 
 function namerFor(key: AnyKey | null, o: DisplayOptions): (label: string) => string {
-  const [tonic, mode] = tonicOf(key);
+  const [tonic, mode, spelling] = tonicOf(key);
   const [t, m] = shapeKey(tonic, mode, o);
   const cache = new Map<string, string>();
   return (label) => {
     let s = cache.get(label);
     if (s === undefined) {
       try {
-        s = formatChord(displayLabel(label, o), t, m, true);
+        s = formatChord(displayLabel(label, o), t, m, true, spelling);
       } catch {
         s = "?";
       }
@@ -61,9 +64,9 @@ export function makeNamer(sheet: Pick<ChordSheet, "key" | "keys"> | null, o: Dis
 
 /** The key the song sounds in after transposing (capo doesn't change it). */
 export function soundingKey(key: AnyKey | null, transpose: number): string | null {
-  const [tonic, mode] = tonicOf(key);
+  const [tonic, mode, spelling] = tonicOf(key);
   if (tonic === null || mode === null) return null;
-  return formatKey((((tonic + transpose) % 12) + 12) % 12, mode);
+  return formatKey((((tonic + transpose) % 12) + 12) % 12, mode, true, spelling);
 }
 
 /** The song's keys in order, such as "A → B♭" (or just its key). */

@@ -11,15 +11,17 @@ CASES = json.loads((Path(__file__).parent / "fixtures" / "theory_cases.json").re
 
 
 def _key(k):
+    """A key's tonic (pitch class), mode, and how it is written (C♯ or D♭ major)."""
     if k is None:
-        return None, None
-    return theory.parse_note(k["tonic"]), k["mode"]
+        return None, None, None
+    return theory.parse_note(k["tonic"]), k["mode"], theory.key_spelling(k["tonic"], k["mode"])
 
 
 @pytest.mark.parametrize("case", CASES["format"], ids=lambda c: f"{c['label']}-{c['key']}")
 def test_format(case):
-    tonic, mode = _key(case["key"])
-    got = theory.format_chord(case["label"], tonic, mode, unicode=case["unicode"])
+    tonic, mode, spelling = _key(case["key"])
+    got = theory.format_chord(case["label"], tonic, mode, unicode=case["unicode"],
+                              spelling=spelling)
     assert got == case["expected"]
 
 
@@ -32,7 +34,13 @@ def test_invalid(label):
 
 @pytest.mark.parametrize("case", CASES["key_name"], ids=lambda c: c["expected"])
 def test_key_name(case):
-    assert theory.format_key(case["tonic"], case["mode"]) == case["expected"]
+    got = theory.format_key(case["tonic"], case["mode"], spelling=case.get("spelling"))
+    assert got == case["expected"]
+
+
+@pytest.mark.parametrize("case", CASES["key_spelling"], ids=lambda c: f"{c['tonic']}-{c['mode']}")
+def test_key_spelling(case):
+    assert theory.key_spelling(case["tonic"], case["mode"]) == case["expected"]
 
 
 @pytest.mark.parametrize("case", CASES["transpose"], ids=lambda c: f"{c['label']}{c['semitones']}")
@@ -54,12 +62,12 @@ def test_capo(case):
 
 @pytest.mark.parametrize("case", CASES["display"], ids=lambda c: c["label"])
 def test_display(case):
-    tonic, mode = _key(case["key"])
+    tonic, mode, spelling = _key(case["key"])
     if tonic is not None:
         tonic = (tonic + case["transpose"] - case["capo"]) % 12
     lab = theory.display_label(case["label"], transpose=case["transpose"], capo=case["capo"],
                                simple=case["simple"])
-    assert theory.format_chord(lab, tonic, mode) == case["expected"]
+    assert theory.format_chord(lab, tonic, mode, spelling=spelling) == case["expected"]
 
 
 @pytest.mark.parametrize("case", CASES["bars"], ids=lambda c: str(c["bar_offset"]))

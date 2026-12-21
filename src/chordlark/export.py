@@ -33,20 +33,20 @@ class ExportOptions:
 
 
 def _shape_key(key: Key | KeyRegion | None, opts: ExportOptions
-               ) -> tuple[int | None, theory.Mode | None]:
-    """The key the displayed chord shapes are in (spelling follows it)."""
+               ) -> tuple[int | None, theory.Mode | None, theory.Spelling]:
+    """The key the displayed chord shapes are in (spelling follows it), and how it is written."""
     if not key:
-        return None, None
-    return (key.tonic_pc + opts.transpose - opts.capo) % 12, key.mode
+        return None, None, None
+    return (key.tonic_pc + opts.transpose - opts.capo) % 12, key.mode, key.spelling
 
 
 def chord_name(label: str, sheet: ChordSheet, opts: ExportOptions, unicode: bool = False,
                t: float | None = None) -> str:
     """The name to show for a label, spelled in the key at time t (the main key without t)."""
-    tonic, mode = _shape_key(key_at(sheet, t) if t is not None else sheet.key, opts)
+    tonic, mode, spelling = _shape_key(key_at(sheet, t) if t is not None else sheet.key, opts)
     shown = theory.display_label(label, transpose=opts.transpose, capo=opts.capo,
                                  simple=opts.simple)
-    return theory.format_chord(shown, tonic, mode, unicode=unicode)
+    return theory.format_chord(shown, tonic, mode, unicode=unicode, spelling=spelling)
 
 
 def key_name(key: Key | KeyRegion | None, opts: ExportOptions, unicode: bool = False
@@ -54,7 +54,8 @@ def key_name(key: Key | KeyRegion | None, opts: ExportOptions, unicode: bool = F
     """A key as it sounds after transposing (the capo doesn't change it)."""
     if not key:
         return None
-    return theory.format_key((key.tonic_pc + opts.transpose) % 12, key.mode, unicode)
+    return theory.format_key((key.tonic_pc + opts.transpose) % 12, key.mode, unicode,
+                             spelling=key.spelling)
 
 
 def sounding_key_name(sheet: ChordSheet, opts: ExportOptions, unicode: bool = False) -> str | None:
@@ -238,8 +239,8 @@ def transformed_sheet(sheet: ChordSheet, opts: ExportOptions) -> ChordSheet:
     if opts.transpose:
         for k, d in [(sheet.key, data["key"]), *zip(sheet.keys, data["keys"], strict=True)]:
             if k:
-                pc = (k.tonic_pc + opts.transpose) % 12
-                d["tonic"] = theory.format_note(pc, pc, k.mode, unicode=False)
+                d["tonic"] = theory.tonic_name((k.tonic_pc + opts.transpose) % 12, k.mode,
+                                               k.spelling)
     return ChordSheet.model_validate(data)
 
 

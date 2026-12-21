@@ -114,7 +114,11 @@ simple generated songs (clean synthesised chords with drums) every bar comes out
 - **New key from here** starts a key change at the beat you clicked.
 - Click a **key** above the grid (or on the timeline) to fix it: choose its **key note** and
   **major or minor**, **move the key change** by a bar or a beat, or **remove** it, so the key
-  before it carries on. Chord names follow the keys you set.
+  before it carries on. Chord names follow the keys you set. A key with two names (D♭ or C♯
+  major, G♭ or F♯, B or C♭; E♭ or D♯ minor, G♯ or A♭, B♭ or A♯) shows **Written as** to choose
+  one. Chords are spelled as the key's scale is written: C♯ major has E♯m and B♯dim, C♭ major
+  F♭ and C♭ (so do G♭ major and E♭ minor). Transposed, the key keeps its sharps or flats where it
+  can: C♯ major up a fourth is F♯ major, not G♭. Keys found by the analysis use the usual name.
 - **Save** stores your version; **Back to detected** (in the ⋯ menu beside Save) throws it away.
   Undo and redo bring back the selection with each edit. Exports and prints use the saved chords.
 

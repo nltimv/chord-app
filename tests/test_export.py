@@ -123,3 +123,44 @@ def test_json_transposes_every_key():
     assert [k.tonic for k in sheet.keys] == ["B", "C"]
     assert sheet.key.tonic == "B"
     assert [c["name"] for c in out["shapes"]][2:4] == ["C", "F"]
+
+
+def _in_key(tonic: str) -> dict:
+    """Two bars with the I, IV, V and iii chords of a major key on C♯ / D♭ or B / C♭."""
+    pc = {"C#": 1, "Db": 1, "B": 11, "Cb": 11}[tonic]
+    names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+    return {
+        "duration_s": 4.0,
+        "tempo_bpm": 120.0,
+        "beats_per_bar": 4,
+        "key": {"tonic": tonic, "mode": "major", "confidence": 1.0},
+        "beats": [i * 0.5 for i in range(8)],
+        "downbeats": [0.0, 2.0],
+        "chords": [
+            {"start": 0.0, "end": 1.0, "label": f"{names[pc]}:maj"},
+            {"start": 1.0, "end": 2.0, "label": f"{names[(pc + 5) % 12]}:maj"},
+            {"start": 2.0, "end": 3.0, "label": f"{names[(pc + 7) % 12]}:7"},
+            {"start": 3.0, "end": 4.0, "label": f"{names[(pc + 4) % 12]}:min"},
+        ],
+    }
+
+
+@pytest.mark.parametrize("tonic, key, chords", [
+    ("Db", "Db", "| Db . Gb . | Ab7 . Fm . |"),
+    ("C#", "C#", "| C# . F# . | G#7 . E#m . |"),
+    ("B", "B", "| B . E . | F#7 . D#m . |"),
+    ("Cb", "Cb", "| Cb . Fb . | Gb7 . Ebm . |"),
+])
+def test_keys_with_two_names_are_written_as_chosen(tonic, key, chords):
+    out = export(parse_sheet(_in_key(tonic)), "chordpro", "T", ExportOptions())
+    assert f"{{key: {key}}}" in out
+    assert chords in out
+
+
+def test_a_key_with_two_names_stays_that_way_when_transposed():
+    out = json.loads(export(parse_sheet(_in_key("C#")), "json", "T", ExportOptions(transpose=5)))
+    assert out["sheet"]["key"]["tonic"] == "F#"  # up a fourth: F♯, not G♭
+    out = json.loads(export(parse_sheet(_in_key("Db")), "json", "T", ExportOptions(transpose=5)))
+    assert out["sheet"]["key"]["tonic"] == "Gb"
+    txt = export(parse_sheet(_in_key("Cb")), "txt", "T", ExportOptions(transpose=-5))
+    assert "Key: Gb" in txt

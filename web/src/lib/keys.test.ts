@@ -59,6 +59,16 @@ describe("editing keys", () => {
     expect(setRegionKey(base, 0, 10, "major").key?.tonic).toBe("Bb");
   });
 
+  it("writes a key with two names the way asked", () => {
+    const cs = setRegionKey(base, 0, 1, "major", "#");
+    expect(cs.key).toEqual({ tonic: "C#", mode: "major", confidence: 1 });
+    expect(setRegionKey(cs, 0, 1, "major", "#")).toBe(cs);
+    expect(setRegionKey(cs, 0, 1, "major").key?.tonic).toBe("Db"); // back to the usual name
+    expect(setRegionKey(base, 0, 11, "major", "b").key?.tonic).toBe("Cb");
+    expect(setRegionKey(base, 0, 8, "minor", "b").key?.tonic).toBe("Ab");
+    expect(setRegionKey(base, 0, 2, "major", "#").key?.tonic).toBe("D"); // only one name
+  });
+
   it("changes one key region and picks the main key again", () => {
     const s = setRegionKey(modulating, 0, 2, "major");
     expect(brief(s)).toEqual(["0-16 D major", "16-40 Db major"]);

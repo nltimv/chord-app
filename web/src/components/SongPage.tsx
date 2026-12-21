@@ -687,7 +687,7 @@ export default function SongPage({ songId, config }: { songId: string; config: C
   const keyEditor = mode === "chords" && keySel !== null && sheet && keySel < keyRegions(sheet).length && (
     <KeyEditor key={keySel} sheet={sheet} index={keySel} transpose={display.transpose}
       onClose={() => setKeySel(null)}
-      onSet={(tonic, m) => edit((s) => setRegionKey(s, keySel, tonic, m))}
+      onSet={(tonic, m, spelling) => edit((s) => setRegionKey(s, keySel, tonic, m, spelling))}
       onMove={(t) => edit((s) => moveKeyChange(s, keySel, t))}
       onRemove={() => {
         edit((s) => removeKeyChange(s, keySel));

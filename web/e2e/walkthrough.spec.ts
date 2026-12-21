@@ -403,6 +403,18 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await editor.getByRole("button", { name: "Move the key change 1 bar earlier" }).click();
   await expect(beat(64)).toHaveAttribute("aria-label", /: D♭$/);
 
+  // D♭ major can be written as C♯ major: the key and its chords with sharps, and back.
+  const written = editor.getByRole("radiogroup", { name: "Written as" });
+  await expect(written.getByRole("radio", { name: "D♭ major" })).toHaveAttribute("aria-checked", "true");
+  await written.getByRole("radio", { name: "C♯ major" }).click();
+  await expect(editor).toContainText("C♯ major");
+  await expect(marks).toHaveText(["Key C", "Key C♯"]);
+  await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
+  await expect(beat(68)).toHaveAttribute("aria-label", /: G♯$/);
+  await written.getByRole("radio", { name: "D♭ major" }).click();
+  await expect(marks).toHaveText(["Key C", "Key D♭"]);
+  await expect(beat(68)).toHaveAttribute("aria-label", /: A♭$/);
+
   // It's really E minor: chords from bar 17 are spelled in E minor.
   await editor.getByRole("group", { name: "Key note" }).getByRole("button", { name: "E", exact: true }).click();
   await editor.getByRole("radio", { name: "Minor" }).click();
@@ -410,6 +422,7 @@ test("keys can be changed, moved, added and removed", async ({ page }, info) => 
   await expect(editor).toContainText("E minor");
   await expect(beat(64)).toHaveAttribute("aria-label", /: C♯$/);
   await expect(beat(76)).toHaveAttribute("aria-label", /: F♯$/);
+  await expect(editor.getByRole("radiogroup", { name: "Written as" })).toHaveCount(0); // one name only
   await closeEditor(page, phone, "key-editor");
 
   // The first key starts the song: it can be changed, not moved or removed.

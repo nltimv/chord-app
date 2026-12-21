@@ -7,7 +7,7 @@ import { formatTime } from "../lib/format";
 import { nudgeChord, placeOf } from "../lib/sheet";
 import { theNext, these } from "../lib/selection";
 import {
-  formatNote, makeLabel, parse, parseChordName, parseNote, QUALITY_NAMES, type DisplayOptions, type Quality,
+  formatNote, keySpelling, makeLabel, parse, parseChordName, parseNote, QUALITY_NAMES, type DisplayOptions, type Quality,
 } from "../lib/theory";
 import type { ChordSheet } from "../lib/types";
 
@@ -82,12 +82,12 @@ export default function ChordEditor({ sheet, selection, stretch, namer, display,
   const shownRoot = parsed.root === null ? null : (((parsed.root + shift) % 12) + 12) % 12;
   // Root names are spelled in the key at this chord (where the song changes key).
   const key = keyAt(sheet, chord.start);
-  const [tonic, mode] = (() => {
-    if (!key) return [null, null] as const;
+  const [tonic, mode, spelling] = (() => {
+    if (!key) return [null, null, null] as const;
     try {
-      return [(((parseNote(key.tonic) + shift) % 12) + 12) % 12, key.mode] as const;
+      return [(((parseNote(key.tonic) + shift) % 12) + 12) % 12, key.mode, keySpelling(key.tonic, key.mode)] as const;
     } catch {
-      return [null, null] as const;
+      return [null, null, null] as const;
     }
   })();
   // The bass note stays put when the root or the type changes (Am/G → C/G).
@@ -216,7 +216,7 @@ export default function ChordEditor({ sheet, selection, stretch, namer, display,
                 ? "border-lark-600 bg-lark-600 text-white"
                 : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
               onClick={() => onSet(store(pc, quality))}>
-              {formatNote(pc, tonic, mode)}
+              {formatNote(pc, tonic, mode, true, spelling)}
             </button>
           ))}
         </div>
@@ -258,12 +258,12 @@ export default function ChordEditor({ sheet, selection, stretch, namer, display,
               Root
             </button>
             {Array.from({ length: 12 }, (_, pc) => pc).filter((pc) => pc !== shownRoot).map((pc) => (
-              <button key={pc} aria-pressed={pc === shownBass} aria-label={`Bass ${formatNote(pc, tonic, mode)}`}
+              <button key={pc} aria-pressed={pc === shownBass} aria-label={`Bass ${formatNote(pc, tonic, mode, true, spelling)}`}
                 className={`btn chord-font border px-0 ${pc === shownBass
                   ? "border-lark-600 bg-lark-600 text-white"
                   : "border-stone-300 bg-white hover:bg-stone-100 dark:border-stone-700 dark:bg-stone-900 dark:hover:bg-stone-800"}`}
                 onClick={() => onSet(store(shownRoot, quality, pc))}>
-                /{formatNote(pc, tonic, mode)}
+                /{formatNote(pc, tonic, mode, true, spelling)}
               </button>
             ))}
           </div>

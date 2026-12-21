@@ -47,3 +47,24 @@ describe("key changes", () => {
     expect(keyAt(sheet, 10)?.tonic).toBe("A#");
   });
 });
+
+describe("keys with two names", () => {
+  const cs = { key: { tonic: "C#", mode: "major" as const, confidence: 1 }, duration_s: 20 };
+  const cb = { key: { tonic: "Cb", mode: "major" as const, confidence: 1 }, duration_s: 20 };
+
+  it("spell chords as the key is written", () => {
+    const n = makeNamer(cs, plain);
+    expect([n("C#:maj"), n("F#:maj"), n("G#:7"), n("A#:min"), n("F:min")]).toEqual(["C♯", "F♯", "G♯7", "A♯m", "E♯m"]);
+    const b = makeNamer(cb, plain);
+    expect([b("B:maj"), b("E:maj"), b("F#:maj"), b("G#:min")]).toEqual(["C♭", "F♭", "G♭", "A♭m"]);
+  });
+
+  it("are named that way, also when transposed", () => {
+    expect(soundingKeys(cs, 0)).toBe("C♯");
+    expect(soundingKeys(cb, 0)).toBe("C♭");
+    expect(keyMarks(cs, 5)[0].name).toBe("F♯"); // up a fourth: F♯, not G♭
+    expect(keyMarks(cs, 2)[0].name).toBe("E♭"); // D♯ major isn't a key anyone writes
+    expect(keyMarks(cb, -5)[0].name).toBe("G♭");
+    expect(makeNamer(cs, { ...plain, transpose: 5 })("C#:maj")).toBe("F♯");
+  });
+});

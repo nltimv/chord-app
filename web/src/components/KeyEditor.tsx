@@ -2,7 +2,7 @@
 import { formatTime } from "../lib/format";
 import { keyRegions, moveKeyChange } from "../lib/keys";
 import { placeOf, stepBeats } from "../lib/sheet";
-import { formatNote, parseNote } from "../lib/theory";
+import { formatNote, keySpelling, parseNote, tonicName, type Spelling } from "../lib/theory";
 import type { ChordSheet, Mode } from "../lib/types";
 import { Segmented } from "./ui";
 
@@ -15,7 +15,8 @@ export default function KeyEditor({ sheet, index, transpose, onSet, onMove, onRe
   sheet: ChordSheet;
   index: number; // the key region (see keyRegions)
   transpose: number;
-  onSet: (tonic: number, mode: Mode) => void; // the tonic as stored (before transposing)
+  // The tonic as stored (before transposing), and how the key is written where it has two names.
+  onSet: (tonic: number, mode: Mode, spelling: Spelling) => void;
   onMove: (t: number) => void;
   onRemove: () => void;
   onClose: () => void;
@@ -25,16 +26,30 @@ export default function KeyEditor({ sheet, index, transpose, onSet, onMove, onRe
   if (!region) return null;
 
   // Keys are shown as they sound after transposing (the capo doesn't change them).
-  let shown: number | null = null;
+  let stored: number | null = null;
   try {
-    shown = mod12(parseNote(region.tonic) + transpose);
+    stored = parseNote(region.tonic);
   } catch {
-    shown = null;
+    stored = null;
   }
+  const shown = stored === null ? null : mod12(stored + transpose);
   const mode = region.mode;
-  const set = (pc: number, m: Mode) => onSet(mod12(pc - transpose), m);
-  const name = shown === null ? "?" : `${formatNote(shown, shown, mode)} ${mode}`;
+  const spelling = keySpelling(region.tonic, mode);
+  const set = (pc: number, m: Mode, sp: Spelling = null) => onSet(mod12(pc - transpose), m, sp);
+  const note = (pc: number, sp: Spelling) => formatNote(pc, pc, mode, true, sp); // a key's note, as written
+  const name = shown === null ? "?" : `${note(shown, spelling)} ${mode}`;
   const first = index === 0;
+  // A key with two names (D♭ or C♯ major, B or C♭ major, …) can be written either way: the ways
+  // it can be shown, as stored with each spelling (transposed, one of them may not be possible).
+  const ways: { name: string; spelling: Spelling }[] = [];
+  if (stored !== null && shown !== null) {
+    for (const sp of [null, "#", "b"] as Spelling[]) {
+      const asStored = tonicName(stored, mode, sp);
+      const n = note(shown, keySpelling(asStored, mode));
+      if (!ways.some((w) => w.name === n)) ways.push({ name: n, spelling: sp });
+    }
+  }
+  const written = shown === null ? "" : note(shown, spelling);
 
   // Moving a key change: by beats and bars, or by seconds when the song has no beat.
   const bpb = sheet.beats_per_bar ?? 4;
@@ -67,13 +82,22 @@ export default function KeyEditor({ sheet, index, transpose, onSet, onMove, onRe
             <button key={pc} aria-pressed={pc === shown}
               className={`btn chord-font border px-0 ${pc === shown ? PICKED : UNPICKED}`}
               onClick={() => set(pc, mode)}>
-              {formatNote(pc, pc, mode)}
+              {pc === shown ? written : formatNote(pc, pc, mode)}
             </button>
           ))}
         </div>
       </div>
 
-      <Segmented<Mode> label="Major or minor" value={mode} onChange={(m) => set(shown ?? 0, m)}
+      {ways.length > 1 && (
+        <div>
+          <h3 className="mb-1.5 text-xs font-medium uppercase tracking-wide text-stone-500">Written as</h3>
+          <Segmented<string> label="Written as" value={written}
+            onChange={(n) => set(shown ?? 0, mode, ways.find((w) => w.name === n)?.spelling ?? null)}
+            options={ways.map((w) => ({ value: w.name, label: <span className="chord-font">{w.name} {mode}</span> }))} />
+        </div>
+      )}
+
+      <Segmented<Mode> label="Major or minor" value={mode} onChange={(m) => set(shown ?? 0, m, spelling)}
         options={[{ value: "major", label: "Major" }, { value: "minor", label: "Minor" }]} />
 
       {!first && (

@@ -46,6 +46,11 @@ class Key(BaseModel):
     def tonic_pc(self) -> int:
         return theory.parse_note(self.tonic)
 
+    @property
+    def spelling(self) -> theory.Spelling:
+        """C♯ or D♭ major, for a key with two names (see theory.key_spelling)."""
+        return theory.key_spelling(self.tonic, self.mode)
+
 
 class KeyRegion(BaseModel):
     """A part of the song in its own key (only when the key changes)."""
@@ -67,6 +72,11 @@ class KeyRegion(BaseModel):
     @property
     def tonic_pc(self) -> int:
         return theory.parse_note(self.tonic)
+
+    @property
+    def spelling(self) -> theory.Spelling:
+        """C♯ or D♭ major, for a key with two names (see theory.key_spelling)."""
+        return theory.key_spelling(self.tonic, self.mode)
 
 
 class ChordSegment(BaseModel):

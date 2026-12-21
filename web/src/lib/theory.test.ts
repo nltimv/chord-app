@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { computeBars } from "./sheet";
 import {
   parseChordName,
-  allLabels, displayLabel, formatChord, formatKey, isValidLabel, makeLabel, parseNote, shapeKey,
+  allLabels, displayLabel, formatChord, formatKey, isValidLabel, keySpelling, makeLabel, parseNote, shapeKey,
+  type Spelling,
   simplifyLabel, suggestCapo, toLabel, parse, transposeLabel, formatTuning, offStandard, tuningCents,
 } from "./theory";
 import type { Mode } from "./types";
@@ -14,7 +15,8 @@ type KeySpec = { tonic: string; mode: Mode } | null;
 interface Cases {
   format: { label: string; key: KeySpec; unicode: boolean; expected: string }[];
   invalid: string[];
-  key_name: { tonic: number; mode: Mode; expected: string }[];
+  key_name: { tonic: number; mode: Mode; spelling?: Spelling; expected: string }[];
+  key_spelling: { tonic: string; mode: Mode; expected: Spelling }[];
   transpose: { label: string; semitones: number; expected: string }[];
   simplify: { label: string; expected: string }[];
   capo: { chords: [string, number][]; capo: number; shapes: string[] }[];
@@ -28,12 +30,14 @@ const cases: Cases = JSON.parse(
   readFileSync(fileURLToPath(new URL("../../../tests/fixtures/theory_cases.json", import.meta.url)), "utf8"),
 );
 
-const key = (k: KeySpec): [number | null, Mode | null] => (k ? [parseNote(k.tonic), k.mode] : [null, null]);
+/** A key's tonic (pitch class), mode, and how it is written (C♯ or D♭ major). */
+const key = (k: KeySpec): [number | null, Mode | null, Spelling] =>
+  (k ? [parseNote(k.tonic), k.mode, keySpelling(k.tonic, k.mode)] : [null, null, null]);
 
 describe("shared theory cases", () => {
   it.each(cases.format)("formats $label in $key", (c) => {
-    const [t, m] = key(c.key);
-    expect(formatChord(c.label, t, m, c.unicode)).toBe(c.expected);
+    const [t, m, sp] = key(c.key);
+    expect(formatChord(c.label, t, m, c.unicode, sp)).toBe(c.expected);
   });
 
   it.each(cases.invalid)("rejects %s", (label) => {
@@ -41,7 +45,11 @@ describe("shared theory cases", () => {
   });
 
   it.each(cases.key_name)("names key $expected", (c) => {
-    expect(formatKey(c.tonic, c.mode)).toBe(c.expected);
+    expect(formatKey(c.tonic, c.mode, true, c.spelling ?? null)).toBe(c.expected);
+  });
+
+  it.each(cases.key_spelling)("writes $tonic $mode with $expected", (c) => {
+    expect(keySpelling(c.tonic, c.mode)).toBe(c.expected);
   });
 
   it.each(cases.transpose)("transposes $label by $semitones", (c) => {
@@ -60,9 +68,9 @@ describe("shared theory cases", () => {
 
   it.each(cases.display)("displays $label", (c) => {
     const o = { transpose: c.transpose, capo: c.capo, simple: c.simple };
-    const [t, m] = key(c.key);
+    const [t, m, sp] = key(c.key);
     const [st, sm] = shapeKey(t, m, o);
-    expect(formatChord(displayLabel(c.label, o), st, sm)).toBe(c.expected);
+    expect(formatChord(displayLabel(c.label, o), st, sm, true, sp)).toBe(c.expected);
   });
 
   it.each(cases.bars)("computes bars (offset $bar_offset)", (c) => {
